@@ -13,7 +13,7 @@ Both agents learn with **ADRS** (paper Eq. 9–11): after every episode each obj
 goal, and the reward weights of missed goals go up. Every finished request is logged, and the system retrains
 from those logs (continual learning). A live web dashboard shows everything as it happens.
 
-*Status: 23 December 2026. Numbers below are from runs on one team laptop. Next: a real 4-laptop cluster (§7).*
+*Status: 23 December 2026. Numbers below are from runs on one team laptop. Next: first run on 4 real laptops (§7).*
 
 ---
 
@@ -62,6 +62,7 @@ Azure V2 trace (4 days, 5-min CPU load per VM category)
 | `cluster/joint_env.py`, `train_joint.py`, `fast_policy.py` | Multi-agent (joint) training; agents as fast numpy copies |
 | `cluster/dashboard.py` | Live dashboard (built-in `http.server`, no extra installs) |
 | `cluster/live_system.py`, `live_learner.py` | Nonstop live system with background learning and hot-swap |
+| `cluster/nodes.example.json`, `node_agent.py`, `network_check.py` | The 4-laptop cluster: config template, server-laptop agent, pre-demo check (§7) |
 | `cluster/*.zip`, `cluster/models/` | Trained agents (Stable-Baselines3) |
 
 ## 3. Setup and running
@@ -79,6 +80,7 @@ python test_cluster.py                   # smoke test
 | One live scaling demo with dashboard | `docker compose stop` then `python scale_live.py demo dqn_adrs_s2 rl_joint` |
 | Nonstop live system + learning | `docker compose stop` then `python live_system.py rate=12` (see §6 on the rate) |
 | Dashboard with made-up data | `python dashboard.py test` |
+| On the 4-laptop cluster | see §7.3: `python node_agent.py laptopN` on laptops 1–3, then `python live_system.py cluster rate=12` on laptop 4 |
 | Train DQN with / without ADRS | `python train_dqn.py adrs 2`, `python train_dqn.py fixed 2`, then `python compare_adrs.py` |
 | Train PPO scaler with ADRS | `python train_scaler.py adrs` |
 | Joint (multi-agent) training | `python train_joint.py 3` (options `dispatch=scratch`, `dispatch=curriculum`, `seed=N`) |
@@ -156,6 +158,10 @@ short training → gate) and swaps improved agents in without stopping.
 First 2-hour run (23 Dec, `rate=18`): 114 segments, 118,894 requests, 21 learning cycles, 5 new scaler
 versions accepted and swapped in live. See §6 for what went wrong.
 
+**M14 – Ready for 4 laptops** (mentor's request): node agents on the server laptops (Docker or plain Python),
+remote start/stop for the scaling agent, node logs collected on laptop 4, a network check, and a Laptops panel
+on the dashboard. Tested on one machine with 3 simulated laptops (§7.2); first real run pending.
+
 ## 5. Main lessons
 
 1. Job-type awareness is worth ~3× latency; the hand-written best_fit is a strong baseline on a fixed cluster.
@@ -168,10 +174,12 @@ versions accepted and swapped in live. See §6 for what went wrong.
 ## 6. Pending work
 
 **Mentor's request – run on 4 laptops (3 servers + 1 for logs):** see §7 for the plan.
-- [ ] Confirm the roles in §7.1 (which laptop runs the agents, how pools are split)
-- [ ] `nodes.json`, `node_agent.py`, `docker-compose.node.yml`, network check script
-- [ ] Remote start/stop and CPU meter in `scale_live.py` / `live_system.py`; worker logs collected on laptop 4
-- [ ] First runs on the real cluster, recalibrate the simulators, retrain the agents for it
+- [x] Roles confirmed (§7.1): agents + logs on laptop 4, pools split by server type, Docker optional
+- [x] `nodes.json`, `node_agent.py`, network check, remote start/stop, node logs on laptop 4, Laptops panel (§7.2)
+- [ ] **First run on the 4 real laptops** (setup in §7.3)
+- [ ] Recalibrate the simulators from real-cluster runs and retrain the agents for it (network delay and real
+      laptop speeds change every number; the agents were trained for the one-laptop cluster)
+- [ ] Decide the request rate for the real cluster (its capacity is higher than one laptop's)
 
 **Fix first (found in the 2-hour live run):**
 - [ ] **Load is too high for the full trace.** At `rate=18` the windows after 1036 reach ≈24–25 req/s, above the
@@ -197,7 +205,7 @@ versions accepted and swapped in live. See §6 for what went wrong.
 - [ ] Clean-up: remove old `*_last.zip` / `*candidate*.zip`, one config file instead of constants in scripts.
 - [ ] Short demo script / video for the presentation.
 
-## 7. Next: running on 4 laptops (mentor's request) – planned
+## 7. Running on 4 laptops (mentor's request)
 
 Today the whole cluster runs in Docker on **one** laptop, so the "servers" share one CPU. The next step is a real
 small cluster: **3 laptops as servers and a 4th laptop for logs**, connected over the same Wi-Fi or LAN.
@@ -226,30 +234,49 @@ small cluster: **3 laptops as servers and a 4th laptop for logs**, connected ove
 | 3 | Storage + IO server node | Docker: `storage-1`, `io-1` (+ `storage-2`, `io-2`); node agent |
 | 4 | Control + logs | Request generator, both agents, live ADRS, dashboard, `task_log.db`, worker-log collector, background learner |
 
-*Proposed, to be confirmed:* the two agents run on laptop 4 together with the logs, because they need the logs
-to learn and the dashboard reads both. Pools are split by server type, so every laptop is a different kind of
-server: this keeps the cluster heterogeneous, as in the paper. Any laptop with less power gets the IO/storage role.
+*Confirmed (23 Dec):* the two agents run on laptop 4 together with the logs, because they need the logs to learn
+and the dashboard reads both. Pools are split by server type, so every laptop is a different kind of server: this
+keeps the cluster heterogeneous, as in the paper. Give the IO/storage role to the least powerful laptop.
+Laptops may run different operating systems; a laptop without Docker runs its workers as plain Python processes.
 
-### 7.2 What changes in the code
+### 7.2 What was built (Milestone 14 – done, tested on one machine)
 
-| Change | Why |
+| File | What it does |
 |---|---|
-| `nodes.json` – one config file with every laptop's IP and which replicas it hosts | the code stops assuming `localhost` |
-| `node_agent.py` – a small server on laptops 1–3: start/stop a replica, health check, CPU use | the scaling agent can no longer run `docker` on other laptops directly |
-| `docker-compose.node.yml` – the containers for one node type | each server laptop starts only its own pool |
-| `scheduling.read_compose()` → reads `nodes.json` | replica URLs become `http://<laptop-ip>:<port>` |
-| `scale_live.py` / `live_system.py` – start/stop and the CPU meter via the node agents | scaling and the CPU cost work across laptops |
-| worker logs sent to laptop 4 (log collector endpoint) | all logs in one place, as the mentor asked |
-| a "network check" script: every laptop reachable, clocks and latency measured | find firewall / Wi-Fi problems before a demo |
-| recalibrate the simulators from runs on the real cluster | network delay and real laptop speeds change every number |
+| `cluster/nodes.example.json` | Template: every laptop's IP, its mode, and the replicas it hosts. Copy to `nodes.json` (the same file on all 4 laptops) |
+| `cluster/node_agent.py` | Runs on laptops 1–3. Starts its always-on worker(s), lets laptop 4 start/stop replicas over HTTP (port 7000), and sends its workers' metrics to laptop 4 every 5 s |
+| two worker modes (per laptop, in `nodes.json`) | `docker`: a container from image `g064-worker` with a CPU limit (built automatically on first start). `process`: the worker as a plain Python process – **no Docker needed**, works on Windows, Linux and Mac |
+| `cluster/network_check.py` | Run on laptop 4 before a demo: node agents reachable, clock difference, every worker reachable, round-trip time, one real test task each |
+| `scheduling.py` | With `cluster` on the command line, replicas come from `nodes.json` (`http://<laptop-ip>:<port>`) |
+| `scale_live.py`, `live_system.py` | `cluster` mode: start/stop through the node agents; laptop 4's dashboard accepts the node logs (`POST /log`) and stores them in table `node_log` of `task_log.db` |
+| `dashboard.py` | New **Laptops** panel: each laptop, its last log, every replica (up / stopped), tasks running / waiting, completed, dropped |
+| `worker/app.py` | Uses the system temp folder, so it also runs directly on Windows |
 
-### 7.3 Setup steps (when the code is ready)
+**Test (one machine, 3 node agents in process mode as laptops 1–3, 23 Dec):** network check all OK
+(round trip ≈1.5 ms); live system in cluster mode with `dqn_adrs_s2` + `rl_joint`: 497 real requests,
+mean latency 0.123 s, 0 failed; the scaler started and stopped replicas through the node agents; 44 log
+messages from all 3 nodes arrived on "laptop 4" and showed on the dashboard. Not yet tested on 4 real laptops.
 
-1. All 4 laptops on the same network; give each a fixed IP (or note the IP each time).
-2. On every laptop: clone this repository, `pip install -r requirements.txt`.
-3. Laptops 1–3: install Docker Desktop; allow ports 7000 and 8001–8014 in Windows Firewall; start `node_agent.py`.
-4. Laptop 4: fill in `nodes.json`, run the network check, then `python live_system.py`.
-5. Open the dashboard on laptop 4 (or from any laptop at `http://<laptop4-ip>:8050`).
+### 7.3 Setup on the 4 laptops
+
+**All 4 laptops**
+1. Same Wi-Fi or LAN. Find each laptop's IP (`ipconfig` on Windows → "IPv4 Address").
+2. Clone the repository; `pip install -r requirements.txt`.
+3. In `cluster/`, copy `nodes.example.json` to `nodes.json` and put in the 4 real IPs (laptop 4 = `control`).
+   Use `"mode": "process"` for any laptop without Docker. The same `nodes.json` goes on every laptop.
+
+**Laptops 1–3 (servers)**
+4. Open the ports in Windows Firewall – PowerShell **as Administrator**:
+   `New-NetFirewallRule -DisplayName "G064 node" -Direction Inbound -Protocol TCP -LocalPort 7000,8001-8014 -Action Allow`
+5. Docker mode: start Docker Desktop. Then in `cluster/`: `python node_agent.py laptop1` (laptop2, laptop3 on the others).
+   Leave it running; it prints "logs to laptop 4: OK" once laptop 4 is up.
+
+**Laptop 4 (control + logs)**
+6. Open port 8050 (logs from the nodes, and the dashboard for the others):
+   `New-NetFirewallRule -DisplayName "G064 control" -Direction Inbound -Protocol TCP -LocalPort 8050 -Action Allow`
+7. In `cluster/` (it needs the trained models, `forecast.csv` and the `azure_v2` CSV): `python network_check.py` – fix anything it reports.
+8. `python live_system.py cluster rate=12` (or a single demo: `python scale_live.py cluster demo dqn_adrs_s2 rl_joint`).
+9. Dashboard: `http://localhost:8050` on laptop 4, or `http://<laptop4-ip>:8050` from any laptop. Ctrl+C stops the run.
 
 ## 8. Team
 

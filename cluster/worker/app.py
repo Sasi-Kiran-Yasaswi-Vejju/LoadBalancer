@@ -63,7 +63,7 @@ def cpu_work(rounds):
 def storage_work(rounds):
     # write rounds x 256 KB to disk, force it to disk, read it back
     chunk = BUF[: 256 * 1024]
-    with tempfile.NamedTemporaryFile(dir="/tmp", delete=True) as f:
+    with tempfile.NamedTemporaryFile(delete=True) as f:   # system temp folder: /tmp in Docker, %TEMP% on Windows
         for _ in range(rounds):
             f.write(chunk)
         f.flush()
@@ -76,7 +76,7 @@ def storage_work(rounds):
 def io_work(rounds):
     # many tiny write+read operations, forcing some of them to disk
     small = BUF[:4096]
-    with tempfile.NamedTemporaryFile(dir="/tmp", delete=True) as f:
+    with tempfile.NamedTemporaryFile(delete=True) as f:   # system temp folder: /tmp in Docker, %TEMP% on Windows
         for i in range(rounds * 5):
             f.write(small)
             f.flush()

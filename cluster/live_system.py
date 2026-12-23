@@ -4,6 +4,7 @@ G064 - Milestone 13: the NONSTOP live system that keeps learning.
     docker compose stop                                   # the main cluster must not compete for CPU
     python live_system.py                                 # dqn_adrs_s2 + rl_joint, 18 req/s on average
     python live_system.py dqn_joint_s4 rl_joint_s4 rate=16
+    python live_system.py cluster rate=12                 # Milestone 14: on the 4-laptop cluster (nodes.json)
     then open http://localhost:8050 ; press Ctrl+C to stop (everything is saved)
 
 What runs, and how often:
@@ -22,9 +23,14 @@ starting at window 976 (the rising stretch used in every live test so far).
 
 import os
 os.environ["G064_COMPOSE"] = "docker-compose.scaling.yml"   # before anything imports scheduling
+import sys
+if "cluster" in sys.argv:                                   # Milestone 14: the 4-laptop cluster (nodes.json)
+    os.environ["G064_NODES"] = "nodes.json"
+    sys.argv.remove("cluster")
 
 import json
 import random
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -154,9 +160,42 @@ def learning_status():
             "log": log[-6:], "swaps": live["swaps"][-6:]}
 
 
+# ---------- BLOCK 3b: the log collector (4-laptop cluster, Milestone 14) ----------
+node_logs = {}                  # node name -> its latest log message and when it arrived
+
+
+def on_post(path, data):
+    # every node agent sends its workers' metrics every 5 s; keep the latest and store all of them
+    if path != "/log" or "node" not in data:
+        return
+    node_logs[data["node"]] = {"received": time.time(), **data}
+    con = sqlite3.connect(L.DB_PATH, timeout=5)
+    con.execute("CREATE TABLE IF NOT EXISTS node_log (node TEXT, t REAL, data TEXT)")
+    con.execute("INSERT INTO node_log VALUES (?, ?, ?)", (data["node"], data.get("t", time.time()), json.dumps(data)))
+    con.commit()
+    con.close()
+
+
+def nodes_status():
+    if not L.CLUSTER:
+        return None
+    out = {}
+    for name, n in L.CLUSTER["nodes"].items():
+        log = node_logs.get(name)
+        workers = (log or {}).get("workers", {})
+        out[name] = {"host": n["host"], "mode": n.get("mode", "docker"),
+                     "last_log_s": round(time.time() - log["received"], 1) if log else None,
+                     "replicas": {r: {"up": w.get("up", False), "answering": w.get("answering"),
+                                      "tasks": w.get("running"), "waiting": w.get("waiting"),
+                                      "completed": w.get("completed"), "dropped": w.get("dropped")}
+                                  for r, w in workers.items()} or {r: {} for r in n["replicas"]}}
+    return out
+
+
 def snapshot():
     s = L.snapshot()
     s["learning"] = learning_status()
+    s["nodes"] = nodes_status()
     return s
 
 
@@ -181,13 +220,18 @@ def main(dispatch_name, scaler_name, rate):
     L.start_base_cluster()
     L.find_containers()
     L.reset_state()
-    L.docker("stop", "-t", "2", *[L.container_id[r] for r in L.EXTRAS])
+    L.stop_extras()
     forecasts = scaling.load_forecasts()
     L.new_feed("live system", dispatch_name, scaler_name, None, "live")
     load_agents()
     print(f"Agents: {live['models']['dispatch']} + {live['models']['scaler']} (version {live['models']['version']})")
-    L.dashboard.start_server(snapshot)
-    print(f"Live dashboard: http://localhost:{L.dashboard.PORT}   -   Ctrl+C to stop\n")
+    if L.CLUSTER:                                 # other laptops send logs here and may open the page
+        L.dashboard.start_server(snapshot, on_post=on_post, host="0.0.0.0")
+        print(f"Live dashboard: http://localhost:{L.dashboard.PORT}  (other laptops: "
+              f"http://{L.CLUSTER['control']['host']}:{L.dashboard.PORT})  -  collecting node logs  -  Ctrl+C to stop\n")
+    else:
+        L.dashboard.start_server(snapshot)
+        print(f"Live dashboard: http://localhost:{L.dashboard.PORT}   -   Ctrl+C to stop\n")
 
     rows, events, arrived, meter = [], [], [], {"cpu_seconds": 0.0}
     memory, rng = {"rng": random.Random(7)}, random.Random(8)
@@ -257,13 +301,13 @@ def main(dispatch_name, scaler_name, rate):
     L.feed["state"] = "finished"
     if live["learner"] is not None and live["learner"].poll() is None:
         print("A learning cycle is still running in the background; it will finish on its own.")
-    L.docker("stop", "-t", "2", *[L.container_id[r] for r in L.EXTRAS])
-    L.compose("stop", "-t", "2")
+    L.shutdown_cluster()
     ok = [r["latency_s"] for r in rows if r["status"] == "ok"]
     print(f"\n{len(rows)} requests in {time.time() - t0:.0f} s, {live['segments_saved']} segments saved, "
           f"mean latency {sum(ok) / max(1, len(ok)):.3f} s, failed {len(rows) - len(ok)}, "
           f"CPU-seconds {meter['cpu_seconds']:.0f}, model swaps {len(live['swaps'])}")
-    print("Scaling cluster stopped. Start your main cluster again with:  docker compose up -d")
+    print("Scaling cluster stopped." + ("" if L.CLUSTER else
+          " Start your main cluster again with:  docker compose up -d"))
 
 
 if __name__ == "__main__":

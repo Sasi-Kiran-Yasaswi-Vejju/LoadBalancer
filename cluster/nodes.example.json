@@ -1,0 +1,29 @@
+{
+  "_help": "Copy to nodes.json and put in each laptop's real IP (ipconfig on Windows, 'ip addr' on Linux, 'ipconfig getifaddr en0' on Mac). mode: docker = workers in Docker containers (CPU limit = cpus); process = workers as plain Python processes (no Docker needed; cpus is then only used for the CPU-cost number). The same nodes.json goes on all 4 laptops.",
+  "control": {"host": "192.168.1.104", "port": 8050},
+  "nodes": {
+    "laptop1": {
+      "host": "192.168.1.101", "agent_port": 7000, "mode": "docker",
+      "replicas": {
+        "cpu-1": {"type": "cpu", "port": 8001, "slots": 2, "cpus": 2.0, "always_on": true},
+        "cpu-2": {"type": "cpu", "port": 8011, "slots": 2, "cpus": 2.0, "always_on": false}
+      }
+    },
+    "laptop2": {
+      "host": "192.168.1.102", "agent_port": 7000, "mode": "docker",
+      "replicas": {
+        "gpu-1": {"type": "gpu", "port": 8002, "slots": 4, "cpus": 4.0, "always_on": true},
+        "gpu-2": {"type": "gpu", "port": 8012, "slots": 4, "cpus": 4.0, "always_on": false}
+      }
+    },
+    "laptop3": {
+      "host": "192.168.1.103", "agent_port": 7000, "mode": "docker",
+      "replicas": {
+        "storage-1": {"type": "storage", "port": 8003, "slots": 2, "cpus": 1.0, "always_on": true},
+        "storage-2": {"type": "storage", "port": 8013, "slots": 2, "cpus": 1.0, "always_on": false},
+        "io-1":      {"type": "io",      "port": 8004, "slots": 4, "cpus": 1.0, "always_on": true},
+        "io-2":      {"type": "io",      "port": 8014, "slots": 4, "cpus": 1.0, "always_on": false}
+      }
+    }
+  }
+}

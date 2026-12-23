@@ -14,3 +14,6 @@ cluster/*.tmp
 # intermediate model files (the best snapshots are kept)
 cluster/*_last.zip
 cluster/*candidate*.zip
+
+# each team fills in its own laptop IPs (template: cluster/nodes.example.json)
+cluster/nodes.json

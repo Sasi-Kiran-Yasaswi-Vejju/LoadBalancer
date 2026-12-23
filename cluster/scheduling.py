@@ -66,7 +66,35 @@ def read_compose(path=None):
             SERVERS[v["id"]]["cpus"] = v["cpus"]
 
 
-read_compose()
+def read_nodes(path):
+    # Milestone 14 - the 4-laptop cluster: replicas live on other laptops, listed in nodes.json.
+    # Every replica gets the laptop's address and the name of the node that hosts it.
+    import json
+    with open(path) as f:
+        cfg = json.load(f)
+    for node, n in cfg["nodes"].items():
+        for rid, v in n["replicas"].items():
+            pool = POOL_OF_TYPE[v["type"]]
+            REPLICAS[rid] = {"pool": pool, "service": None, "always_on": v["always_on"], "node": node,
+                             "url": f"http://{n['host']}:{v['port']}", "slots": v["slots"], "cpus": v["cpus"]}
+            if rid in SERVERS:
+                SERVERS[rid]["slots"] = v["slots"]
+                SERVERS[rid]["cpus"] = v["cpus"]
+    return cfg
+
+
+def _load_cluster():
+    # G064_NODES=nodes.json (set by `... cluster` on the command line) -> the 4-laptop cluster;
+    # otherwise the Docker cluster on this laptop, from the compose file
+    import os
+    nodes = os.environ.get("G064_NODES")
+    if nodes:
+        return read_nodes(nodes)
+    read_compose()
+    return None
+
+
+CLUSTER = _load_cluster()       # the nodes.json contents in 4-laptop mode, else None
 SERVER_IDS = list(SERVERS)
 
 # best server for each application (from the Milestone 2 speed table)

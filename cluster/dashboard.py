@@ -20,8 +20,10 @@ PORT = 8050
 
 
 # ---------- BLOCK 1: the server ----------
-def start_server(get_snapshot, port=None):
+def start_server(get_snapshot, port=None, on_post=None, host="127.0.0.1"):
     # get_snapshot: a function returning a dict; called for every /status request
+    # on_post(path, data): called for POST requests, e.g. the node agents' logs on /log (Milestone 14)
+    # host "0.0.0.0" = reachable from other laptops (4-laptop cluster), "127.0.0.1" = this computer only
     port = port or PORT
 
     class Handler(BaseHTTPRequestHandler):           # library class: we only fill in do_GET
@@ -41,10 +43,23 @@ def start_server(get_snapshot, port=None):
             self.end_headers()
             self.wfile.write(body)
 
+        def do_POST(self):
+            if on_post is None:
+                self.send_response(404)
+                self.end_headers()
+                return
+            try:
+                data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                on_post(self.path, data)
+                self.send_response(200)
+            except Exception:                        # a bad log line must never stop the dashboard
+                self.send_response(400)
+            self.end_headers()
+
         def log_message(self, *args):                # keep the terminal quiet
             pass
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)   # this computer only: no firewall prompt
+    server = ThreadingHTTPServer((host, port), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
@@ -95,6 +110,8 @@ svg{width:100%;height:150px;display:block}.legend{font-size:12px;color:var(--mut
 <div class="card k"><div class="kl">CPU-seconds used</div><div class="kv" id="k_cpu">–</div><div class="kl" id="k_cput"></div></div>
 <div class="card k"><div class="kl">run progress</div><div class="kv" id="k_prog">–</div><div class="bar"><i id="k_bar" style="width:0"></i></div></div>
 
+<div class="card span12" id="nodes_card" style="display:none"><h2>Laptops (node agents · logs arrive every 5 s)</h2>
+<table><thead><tr><th>laptop</th><th>address</th><th>mode</th><th>last log</th><th>replica</th><th>up</th><th>tasks running / waiting</th><th>completed</th><th>dropped</th></tr></thead><tbody id="nodes_rows"></tbody></table></div>
 <div class="card span12"><h2>Cluster: replicas per pool (scaling agent decides how many)</h2><div class="pools" id="pools"></div></div>
 
 <div class="card span4"><h2>Request rate</h2><svg id="c_rate"></svg>
@@ -162,6 +179,14 @@ async function tick(){
   $("k_drop").textContent=t.failed!==undefined?t.failed:"–";$("k_dropp").textContent=t.done?fmt(100*t.failed/t.done,1)+"% of answered":"";
   $("k_cpu").textContent=t.cpu_seconds!==undefined?fmt(t.cpu_seconds,0):"–";$("k_cput").textContent=t.done?fmt(t.cpu_seconds/Math.max(1,t.sent),3)+" per request":"";
   const prog=s.duration?Math.min(1,s.t/s.duration):0;$("k_prog").textContent=s.duration?Math.round(100*prog)+"%":(s.learning?"live":"–");$("k_bar").style.width=(s.duration?100*prog:100)+"%";
+  if(s.nodes){$("nodes_card").style.display="";let h="";
+    Object.entries(s.nodes).forEach(([n,v])=>{const reps=Object.entries(v.replicas);const age=v.last_log_s;
+      const live=age!==null&&age<15;
+      reps.forEach(([r,w],i)=>{h+=`<tr>${i?'<td></td><td></td><td></td><td></td>':`<td><b>${n}</b></td><td class="m">${v.host}</td><td>${v.mode}</td>
+        <td>${age===null?'<span class="n">no log yet</span>':live?`<span class="y">${fmt(age,0)} s ago</span>`:`<span class="n">${fmt(age,0)} s ago</span>`}</td>`}
+        <td>${r}</td><td>${w.up?(w.answering===false?'<span class="n">not answering</span>':'<span class="y">up</span>'):'<span class="m">stopped</span>'}</td>
+        <td>${w.up?(w.tasks??"–")+" / "+(w.waiting??"–"):""}</td><td>${w.completed??""}</td><td>${w.dropped??""}</td></tr>`})});
+    $("nodes_rows").innerHTML=h}
   if(s.learning){const L=s.learning;$("learn_card").style.display="";
     $("learn_head").innerHTML=`model version <b>${L.version}</b> · dispatch <b>${L.dispatch}</b> · scaling <b>${L.scaler}</b> · ${L.segments} live segments saved · `+
       (L.running?'<span class="y">learning cycle running…</span>':L.waiting_for>0?`first cycle after ${L.waiting_for} more segment(s)`:`next cycle in ${fmt(L.next_in/60,1)} min`);

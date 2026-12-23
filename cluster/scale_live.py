@@ -38,6 +38,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 COMPOSE_FILE = "docker-compose.scaling.yml"     # the half-size cluster (see the top of that file)
 os.environ["G064_COMPOSE"] = COMPOSE_FILE         # must be set before scheduling.py is imported
+if "cluster" in sys.argv:                         # Milestone 14: the 4-laptop cluster from nodes.json
+    os.environ["G064_NODES"] = "nodes.json"
+    sys.argv.remove("cluster")
 
 import statistics
 from collections import deque
@@ -46,7 +49,7 @@ import adrs as A
 import dashboard
 import workload
 import scaling
-from scheduling import REPLICAS, SERVER_IDS, POLICIES, BEST_SERVER, summarise, print_table
+from scheduling import REPLICAS, SERVER_IDS, POLICIES, BEST_SERVER, CLUSTER, summarise, print_table
 
 DB_PATH = "task_log.db"
 EXPERIMENT = {"start": 976, "n_windows": 60, "base_rate": 18.0, "gain": 5.0,
@@ -118,10 +121,27 @@ def compose(*args):
     return subprocess.run(["docker", "compose", "-f", COMPOSE_FILE, *args], capture_output=True, text=True)
 
 
+def agent_url(r):
+    # the node agent on the laptop that hosts replica r (4-laptop cluster only)
+    n = CLUSTER["nodes"][REPLICAS[r]["node"]]
+    return f"http://{n['host']}:{n.get('agent_port', 7000)}"
+
+
 def start_base_cluster():
     # the four always-on servers of the scaling cluster; wait until they all answer
-    base = [v["service"] for v in REPLICAS.values() if v["always_on"]]
-    compose("up", "-d", *base)
+    if CLUSTER:                                   # 4-laptop cluster: the node agents run the workers
+        for name, n in CLUSTER["nodes"].items():
+            try:
+                requests.get(f"http://{n['host']}:{n.get('agent_port', 7000)}/health", timeout=3)
+            except requests.RequestException:
+                raise SystemExit(f"Node agent on {name} ({n['host']}) does not answer - start "
+                                 f"`python node_agent.py {name}` there, or run network_check.py")
+        for r, v in REPLICAS.items():
+            if v["always_on"]:
+                requests.post(agent_url(r) + f"/start/{r}", timeout=70)
+    else:
+        base = [v["service"] for v in REPLICAS.values() if v["always_on"]]
+        compose("up", "-d", *base)
     for r, v in REPLICAS.items():
         if not v["always_on"]:
             continue
@@ -133,7 +153,8 @@ def start_base_cluster():
             except requests.RequestException:
                 time.sleep(0.3)
         else:
-            raise SystemExit(f"{r} did not start - is Docker Desktop running?")
+            raise SystemExit(f"{r} did not answer at {v['url']} - is Docker Desktop running"
+                             + (" / is the firewall open on that laptop?" if CLUSTER else "?"))
 
 
 def docker(*args):
@@ -142,6 +163,8 @@ def docker(*args):
 
 
 def find_containers():
+    if CLUSTER:                                   # the node agents know their own containers
+        return
     for r in EXTRAS:
         service = REPLICAS[r]["service"]
         cid = compose("ps", "-a", "-q", service).stdout.strip()
@@ -158,7 +181,13 @@ def start_replica(r, events, t0):
     status[r] = "starting"
     sessions[r] = make_session()
     began = time.time()
-    docker("restart" if restart else "start", container_id[r])
+    if CLUSTER:
+        try:
+            requests.post(agent_url(r) + f"/start/{r}", timeout=70)
+        except requests.RequestException:
+            pass                                  # the readiness check below decides
+    else:
+        docker("restart" if restart else "start", container_id[r])
     ready = False
     while time.time() - began < 60:                 # ready = answers /metrics
         try:
@@ -179,10 +208,38 @@ def stop_replica(r, events, t0):
     began = time.time()
     while inflight[r] > 0 and time.time() - began < 60:
         time.sleep(0.2)
-    docker("stop", "-t", "2", container_id[r])
+    stop_container(r)
     sessions[r] = make_session()                 # its old connections are dead now
     status[r] = "stopped"
     events.append({"t": round(time.time() - t0, 1), "replica": r, "action": "stopped"})
+
+
+def stop_container(r):
+    if CLUSTER:
+        try:
+            requests.post(agent_url(r) + f"/stop/{r}", timeout=15)
+        except requests.RequestException:
+            pass
+    else:
+        docker("stop", "-t", "2", container_id[r])
+
+
+def stop_extras():
+    # back to one replica per pool
+    if CLUSTER:
+        for r in EXTRAS:
+            stop_container(r)
+    else:
+        docker("stop", "-t", "2", *[container_id[r] for r in EXTRAS])
+
+
+def shutdown_cluster():
+    # end of a session. Single laptop: stop the scaling cluster. 4 laptops: stop the extras and leave
+    # the always-on workers running (their node agents keep them; Ctrl+C on a node stops them)
+    if CLUSTER:
+        stop_extras()
+    else:
+        compose("stop", "-t", "2")
 
 
 def note_result(replica, connection_failed, events, t0):
@@ -364,7 +421,7 @@ def send_task(task, pool, replica, state, run_id, label, arrived_at, rows, event
 # ---------- BLOCK 5: one full run (dispatch policy + scaling policy) ----------
 def run(dispatch_name, scaler_name, arrivals, forecasts):
     reset_state()
-    docker("stop", "-t", "2", *[container_id[r] for r in EXTRAS])          # start from 1 replica per pool
+    stop_extras()                                                          # start from 1 replica per pool
     policy, scaler = POLICIES[dispatch_name], scaling.SCALERS[scaler_name]
     memory, rng = {"rng": random.Random(EXPERIMENT["seed"])}, random.Random(EXPERIMENT["seed"] + 1)
     label = f"{dispatch_name}+{scaler_name}"
@@ -409,7 +466,7 @@ def run(dispatch_name, scaler_name, arrivals, forecasts):
     scaler_thread.join()
     feed_thread.join()
     feed["state"] = "finished"
-    docker("stop", "-t", "2", *[container_id[r] for r in EXTRAS])
+    stop_extras()
     save(rows, events, run_id, label, meter)
     return rows, events, meter
 
@@ -520,8 +577,9 @@ if __name__ == "__main__":
         spread = "   " + " / ".join(f"{s['cost']:.2f}" for s, _ in items) if repeats > 1 else ""
         print(f"{key:<26}{cpu_s:>12.0f}{cpu_s / avg[key]['tasks']:>10.3f}{ups:>8.1f}{downs:>7.1f}{su:>9}{spread}")
     print("\nCPU-seconds = resource cost: sum over time of the CPU limits of every running replica.")
-    compose("stop", "-t", "2")
-    print("Scaling cluster stopped. Start your main cluster again with:  docker compose up -d")
+    shutdown_cluster()
+    print("Scaling cluster stopped." + ("" if CLUSTER else
+          " Start your main cluster again with:  docker compose up -d"))
     if demo:
         print(f"The dashboard stays open at http://localhost:{dashboard.PORT}  -  press Ctrl+C to close it.")
         try:
