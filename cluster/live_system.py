@@ -1,0 +1,287 @@
+"""
+G064 - Milestone 13: the NONSTOP live system that keeps learning.
+
+    docker compose stop                                   # the main cluster must not compete for CPU
+    python live_system.py                                 # dqn_adrs_s2 + rl_joint, 18 req/s on average
+    python live_system.py dqn_joint_s4 rl_joint_s4 rate=16
+    then open http://localhost:8050 ; press Ctrl+C to stop (everything is saved)
+
+What runs, and how often:
+  every request   Agent 1 (DQN) picks the pool, least connections the replica
+  every 5 s       Agent 2 (PPO) decides the replicas per pool
+  every 15 s      live ADRS episode: both agents' goals are checked, their weights move
+  every 60 s      one SEGMENT ends: its tasks, scaling events and ADRS weights are saved in task_log.db
+                  as one run (kind 'scaling'), so the simulator can learn from it
+  every 5 min     live_learner.py starts in the background at LOW priority (see that file):
+                  recalibrate -> retrain from the live ADRS weights -> gate -> new model files
+  any time        when live_models.json changes, the new agent is swapped in without stopping
+
+The request stream is the Azure trace on a loop (windows 576-1159, about 20 minutes per lap),
+starting at window 976 (the rising stretch used in every live test so far).
+"""
+
+import os
+os.environ["G064_COMPOSE"] = "docker-compose.scaling.yml"   # before anything imports scheduling
+
+import json
+import random
+import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import fast_policy as F
+import scale_live as L
+import scaling
+import workload
+from scheduling import POLICIES, SERVER_IDS, BEST_SERVER, MODEL_FILES
+
+SEGMENT_WINDOWS = 30            # 30 windows x 2 s = one 60-second segment = one saved run
+TRACE = (576, 1160)             # the windows the stream loops over (forecasts exist for all of them)
+START_WINDOW = 976
+LEARN_EVERY_S = 300             # start a background learning cycle every 5 minutes ...
+LEARN_AFTER_SEGMENTS = 3        # ... once at least 3 live segments are saved
+MODELS_FILE = "live_models.json"
+LEARN_LOG = "learn_log.json"
+
+
+# ---------- BLOCK 1: which agents are live (plain dict, swapped in place) ----------
+live = {"dispatch": None, "scaler": None, "models": None, "mtime": 0.0, "new_scaler": False,
+        "learner": None, "last_learn": 0.0, "segments_saved": 0, "swaps": []}
+
+
+def model_path(kind, name):
+    # a policy name ("dqn_adrs_s2", "rl_joint") -> its model file
+    if kind == "dispatch":
+        return MODEL_FILES[name]
+    return scaling.SCALER_FILES[name]
+
+
+def write_models(models):
+    tmp = MODELS_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(models, f, indent=2)
+    os.replace(tmp, MODELS_FILE)
+
+
+def load_agents():
+    # (re)load both agents from live_models.json as fast numpy copies (fast_policy checks each copy)
+    with open(MODELS_FILE) as f:
+        models = json.load(f)
+    old = live["models"]
+    live["dispatch"] = F.dispatch_policy(F.export_dqn(models["dispatch"]))
+    if old is None or old["scaler"] != models["scaler"]:
+        live["new_scaler"] = True                 # the scaler keeps a little memory: start it fresh
+    live["scaler"] = F.scaler_policy(F.export_ppo(models["scaler"]))
+    live["models"], live["mtime"] = models, os.path.getmtime(MODELS_FILE)
+    L.feed["dispatch"] = os.path.basename(models["dispatch"])
+    L.feed["scaler"] = os.path.basename(models["scaler"])
+
+
+def check_for_new_models(t0):
+    if os.path.getmtime(MODELS_FILE) != live["mtime"]:
+        before = dict(live["models"])
+        load_agents()
+        live["swaps"].append({"t": round(time.time() - t0, 1), "version": live["models"]["version"],
+                              "dispatch": os.path.basename(live["models"]["dispatch"]),
+                              "scaler": os.path.basename(live["models"]["scaler"]),
+                              "changed": [k for k in ("dispatch", "scaler") if before[k] != live["models"][k]]})
+        print(f"  ** swapped in model version {live['models']['version']}: {live['swaps'][-1]['changed']}",
+              flush=True)
+
+
+def scaler_proxy(obs, memory):
+    # scale_live.scaler_loop calls this every 5 s; it always uses the CURRENT scaling agent
+    if live["new_scaler"]:
+        memory.clear()
+        live["new_scaler"] = False
+    return live["scaler"](obs, memory)
+
+
+# ---------- BLOCK 2: the endless request stream ----------
+def next_segment(pointer, number, rate, t_offset):
+    n = min(SEGMENT_WINDOWS, TRACE[1] - pointer)
+    exp = {"start": pointer, "n_windows": n, "base_rate": rate, "gain": 5.0, "window_seconds": 2.0,
+           "seed": 1000 + number}
+    arrivals = workload.make_arrivals(WINDOWS, **exp)
+    for a in arrivals:
+        a["t"] += t_offset
+        a["task_id"] = f"L{number}-{a['task_id']}"
+    nxt = pointer + n if pointer + n < TRACE[1] else TRACE[0]
+    return exp, arrivals, nxt
+
+
+segment_map = []                # (segment start, in seconds after t0, its first window)
+
+
+def window_at(elapsed):
+    start, window = segment_map[0]
+    for s, w in segment_map:
+        if s <= elapsed:
+            start, window = s, w
+    return window + int((elapsed - start) / 2.0)
+
+
+# ---------- BLOCK 3: background learning ----------
+def maybe_start_learner():
+    running = live["learner"] is not None and live["learner"].poll() is None
+    if running or live["segments_saved"] < LEARN_AFTER_SEGMENTS or time.time() - live["last_learn"] < LEARN_EVERY_S:
+        return
+    env = dict(os.environ, OMP_NUM_THREADS="1", MKL_NUM_THREADS="1")
+    flags = 0x00004000 if os.name == "nt" else 0          # Windows: BELOW_NORMAL priority
+    log = open("live_learner.log", "a")
+    live["learner"] = subprocess.Popen([sys.executable, "live_learner.py"], env=env, creationflags=flags,
+                                       stdout=log, stderr=subprocess.STDOUT,
+                                       preexec_fn=(lambda: os.nice(10)) if os.name != "nt" else None)
+    live["last_learn"] = time.time()
+    print("  >> background learning cycle started (log: live_learner.log)", flush=True)
+
+
+def learning_status():
+    try:
+        with open(LEARN_LOG) as f:
+            log = json.load(f)
+    except (OSError, ValueError):
+        log = []
+    running = live["learner"] is not None and live["learner"].poll() is None
+    m = live["models"] or {}
+    return {"version": m.get("version", 0), "dispatch": os.path.basename(m.get("dispatch", "")),
+            "scaler": os.path.basename(m.get("scaler", "")), "running": running,
+            "segments": live["segments_saved"],
+            "next_in": None if running else max(0, LEARN_EVERY_S - (time.time() - live["last_learn"])),
+            "waiting_for": max(0, LEARN_AFTER_SEGMENTS - live["segments_saved"]),
+            "log": log[-6:], "swaps": live["swaps"][-6:]}
+
+
+def snapshot():
+    s = L.snapshot()
+    s["learning"] = learning_status()
+    return s
+
+
+# ---------- BLOCK 4: save one finished segment as a run ----------
+def save_segment(seg, rows, events, meter, t0):
+    mine = [r for r in rows if r["run_id"] == seg["run_id"]]
+    lo, hi = seg["t_start"], seg["t_end"]
+    evs = [e for e in events if lo <= e.get("t", -1) < hi]
+    adrs = [h for h in L.feed["adrs_history"] if lo <= h["t"] < hi]
+    cpu = {"cpu_seconds": seg["cpu_end"] - seg["cpu_start"]}
+    exp = dict(seg["experiment"], live=True)
+    L.save(mine, evs, seg["run_id"], seg["label"], cpu, experiment=exp, adrs_history=adrs)
+    live["segments_saved"] += 1
+
+
+# ---------- BLOCK 5: the main loop ----------
+def main(dispatch_name, scaler_name, rate):
+    if not os.path.exists(MODELS_FILE) or "fresh" in sys.argv:
+        write_models({"version": 0, "dispatch": model_path("dispatch", dispatch_name),
+                      "scaler": model_path("scaler", scaler_name)})
+    print(f"Starting the half-size scaling cluster ...")
+    L.start_base_cluster()
+    L.find_containers()
+    L.reset_state()
+    L.docker("stop", "-t", "2", *[L.container_id[r] for r in L.EXTRAS])
+    forecasts = scaling.load_forecasts()
+    L.new_feed("live system", dispatch_name, scaler_name, None, "live")
+    load_agents()
+    print(f"Agents: {live['models']['dispatch']} + {live['models']['scaler']} (version {live['models']['version']})")
+    L.dashboard.start_server(snapshot)
+    print(f"Live dashboard: http://localhost:{L.dashboard.PORT}   -   Ctrl+C to stop\n")
+
+    rows, events, arrived, meter = [], [], [], {"cpu_seconds": 0.0}
+    memory, rng = {"rng": random.Random(7)}, random.Random(8)
+    stop = threading.Event()
+    t0 = time.time()
+    L.feed.update({"t0": t0, "state": "running"})
+    segment_map.append((0.0, START_WINDOW))
+    threading.Thread(target=L.scaler_loop, daemon=True,
+                     args=(scaler_proxy, stop, t0, arrived, forecasts, events, meter, window_at)).start()
+    threading.Thread(target=L.feed_loop, args=(stop, t0, rows, meter), daemon=True).start()
+
+    pointer, number, previous, seg = START_WINDOW, 0, None, None
+    pool_exec = ThreadPoolExecutor(max_workers=300)
+    try:
+        while True:
+            number += 1
+            offset = time.time() - t0
+            exp, arrivals, pointer_next = next_segment(pointer, number, rate, offset)
+            segment_map.append((offset, pointer))
+            run_id = f"live-{int(t0)}-{number:04d}"
+            label = f"live:{os.path.basename(live['models']['dispatch'])[:-4]}+" \
+                    f"{os.path.basename(live['models']['scaler'])[:-4]}"
+            seg = {"run_id": run_id, "label": label, "experiment": exp, "t_start": offset,
+                   "cpu_start": meter["cpu_seconds"]}
+            print(f"segment {number:>4}: windows {pointer}-{pointer + exp['n_windows'] - 1}, "
+                  f"{len(arrivals)} requests  [{label}]", flush=True)
+            for i, task in enumerate(arrivals):
+                delay = t0 + task["t"] - time.time()
+                if delay > 0:
+                    time.sleep(delay)
+                if i % 200 == 0:
+                    check_for_new_models(t0)
+                view = L.pool_view()
+                pool = live["dispatch"](task, view, memory)
+                replica = L.pick_replica(pool, rng)
+                with L.lock:
+                    L.inflight[replica] += 1
+                full = view[pool]["inflight"] >= view[pool]["slots"]
+                best = BEST_SERVER[task["job_kind"]]
+                now = time.time()
+                L.feed["dispatch_log"].append((now, full, best == pool))
+                L.feed["decisions"].appendleft({"t": round(now - t0, 1), "kind": task["job_kind"],
+                                                "work": round(task["work_units"]), "pool": pool,
+                                                "replica": replica, "best": best == pool,
+                                                "best_server": best, "overload": full})
+                arrived.append(now)
+                pool_exec.submit(L.send_task, task, pool, replica, view, run_id, label, now, rows, events, t0)
+            seg["t_end"], seg["cpu_end"] = time.time() - t0, meter["cpu_seconds"]
+            if previous:                          # save the segment BEFORE this one: its tasks are all back
+                save_segment(previous, rows, events, meter, t0)
+            previous = seg
+            pointer = pointer_next
+            check_for_new_models(t0)
+            maybe_start_learner()
+    except KeyboardInterrupt:
+        print("\nStopping: waiting for the requests still in flight ...")
+    pool_exec.shutdown(wait=True)
+    stop.set()
+    time.sleep(1.5)
+    unsaved = [previous] if seg is previous else [previous, seg]   # + the segment cut short by Ctrl+C
+    for s in unsaved:
+        if s is not None:
+            if "t_end" not in s:
+                s["t_end"], s["cpu_end"] = time.time() - t0, meter["cpu_seconds"]
+            if any(r["run_id"] == s["run_id"] for r in rows):
+                save_segment(s, rows, events, meter, t0)
+    L.feed["state"] = "finished"
+    if live["learner"] is not None and live["learner"].poll() is None:
+        print("A learning cycle is still running in the background; it will finish on its own.")
+    L.docker("stop", "-t", "2", *[L.container_id[r] for r in L.EXTRAS])
+    L.compose("stop", "-t", "2")
+    ok = [r["latency_s"] for r in rows if r["status"] == "ok"]
+    print(f"\n{len(rows)} requests in {time.time() - t0:.0f} s, {live['segments_saved']} segments saved, "
+          f"mean latency {sum(ok) / max(1, len(ok)):.3f} s, failed {len(rows) - len(ok)}, "
+          f"CPU-seconds {meter['cpu_seconds']:.0f}, model swaps {len(live['swaps'])}")
+    print("Scaling cluster stopped. Start your main cluster again with:  docker compose up -d")
+
+
+if __name__ == "__main__":
+    args = [a for a in sys.argv[1:] if "=" not in a and a != "fresh"]
+    rate = 18.0
+    for a in sys.argv[1:]:
+        if a.startswith("rate="):
+            rate = float(a.split("=")[1])
+    WINDOWS = workload.load_windows()
+    d = args[0] if args else "dqn_adrs_s2"
+    s = args[1] if len(args) > 1 else "rl_joint"
+    if d not in MODEL_FILES:
+        raise SystemExit(f"unknown dispatch agent {d!r}; trained ones: {sorted(MODEL_FILES)}")
+    if s not in scaling.SCALER_FILES:
+        raise SystemExit(f"unknown scaling agent {s!r}; trained ones: {sorted(scaling.SCALER_FILES)}")
+    if args and os.path.exists(MODELS_FILE):
+        with open(MODELS_FILE) as f:
+            m = json.load(f)
+        if m["dispatch"] != model_path("dispatch", d) or m["scaler"] != model_path("scaler", s):
+            sys.argv.append("fresh")          # different agents asked for: start from them
+    main(d, s, rate)

@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+
+# large data: the raw Azure files (418 MB) are re-downloadable with azure_v2_fetch.py
+azure_v2/trace_data_*
+azure_v2/parts/
+
+# experiment database (41 MB) and run-time files
+cluster/task_log.db
+cluster/*.log
+cluster/*.tmp
+
+# intermediate model files (the best snapshots are kept)
+cluster/*_last.zip
+cluster/*candidate*.zip

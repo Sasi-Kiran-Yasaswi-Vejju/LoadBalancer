@@ -1,0 +1,5 @@
+{
+  "version": 5,
+  "dispatch": "dqn_adrs_s2.zip",
+  "scaler": "models\\live\\ppo_v5.zip"
+}

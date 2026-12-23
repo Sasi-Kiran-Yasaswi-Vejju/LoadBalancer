@@ -1,0 +1,59 @@
+[
+  {
+    "time": "2026-12-22 19:03:14",
+    "current_cost": 0.4392,
+    "candidate_cost": 0.5137,
+    "promoted": false,
+    "version": null,
+    "calibration": {
+      "disk_capacity": 8,
+      "host_cpus": 1000,
+      "interference": 0.1,
+      "fit_error": 2.080648263640466
+    },
+    "live_runs_used": {
+      "round_robin": "round_robin-1797928902",
+      "least_connections": "least_connections-1797929029",
+      "random": "random-1797929160",
+      "best_fit": "best_fit-1797931072",
+      "dqn": "dqn-1797946219"
+    }
+  },
+  {
+    "time": "2026-12-22 19:21:44",
+    "current_cost": 0.4619,
+    "candidate_cost": 0.5526,
+    "promoted": false,
+    "version": null,
+    "calibration": {
+      "disk_capacity": 4,
+      "host_cpus": 8,
+      "interference": 0.05,
+      "fit_error": 2.213156985820376
+    },
+    "live_runs_used": {
+      "round_robin": "round_robin-1797928902",
+      "least_connections": "least_connections-1797929029",
+      "random": "random-1797929160",
+      "best_fit": "best_fit-1797931072",
+      "dqn": "dqn-1797947331"
+    }
+  },
+  {
+    "time": "2026-12-22 20:31:33",
+    "current_cost": 0.8592,
+    "candidate_cost": 0.394,
+    "promoted": true,
+    "version": 1,
+    "calibration": {
+      "disk_capacity": 4,
+      "host_cpus": 1000,
+      "interference": 0.05,
+      "fit_error": 0.03783521673809101
+    },
+    "live_runs_used": {
+      "best_fit": "best_fit-1797950996",
+      "dqn": "dqn-1797951255"
+    }
+  }
+]

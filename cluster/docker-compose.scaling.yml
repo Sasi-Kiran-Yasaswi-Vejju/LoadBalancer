@@ -1,0 +1,105 @@
+# G064 - Milestone 7: the SCALING cluster. Same servers as docker-compose.yml, but with every CPU
+# limit HALVED (4 CPUs with 1 replica per pool, 8 with all replicas), so it fits inside what the laptop
+# can really provide - extra replicas then bring real extra CPU, as they would in a real cloud.
+# Its own project name and ports (9001-9014), so it never touches the main cluster.
+# scale_live.py starts and stops everything in this file by itself.
+name: g064-scaling
+services:
+  cpu-server:
+    build: ./worker
+    image: g064-worker
+    environment:
+      SERVER_ID: cpu-1
+      SERVER_TYPE: cpu
+      SLOTS: "2"
+      MAX_QUEUE: "20"
+    cpus: 1.0
+    mem_limit: 512m
+    ports: ["9001:8000"]
+
+  gpu-server:            # emulated: more cores + 4x speed on "ml" jobs
+    build: ./worker
+    image: g064-worker
+    environment:
+      SERVER_ID: gpu-1
+      SERVER_TYPE: gpu
+      SLOTS: "4"
+      MAX_QUEUE: "20"
+    cpus: 2.0
+    mem_limit: 512m
+    ports: ["9002:8000"]
+
+  storage-server:
+    build: ./worker
+    image: g064-worker
+    environment:
+      SERVER_ID: storage-1
+      SERVER_TYPE: storage
+      SLOTS: "2"
+      MAX_QUEUE: "20"
+    cpus: 0.5
+    mem_limit: 512m
+    ports: ["9003:8000"]
+
+  io-server:
+    build: ./worker
+    image: g064-worker
+    environment:
+      SERVER_ID: io-1
+      SERVER_TYPE: io
+      SLOTS: "4"
+      MAX_QUEUE: "20"
+    cpus: 0.5
+    mem_limit: 512m
+    ports: ["9004:8000"]
+
+  # ---------- Milestone 7b: one extra replica per pool ----------
+  # The "replicas" profile keeps them OFF on a normal `docker compose up -d`.
+  # The scaler starts/stops them during a run.
+  cpu-server-2:
+    image: g064-worker
+    profiles: ["replicas"]
+    environment:
+      SERVER_ID: cpu-2
+      SERVER_TYPE: cpu
+      SLOTS: "2"
+      MAX_QUEUE: "20"
+    cpus: 1.0
+    mem_limit: 512m
+    ports: ["9011:8000"]
+
+  gpu-server-2:
+    image: g064-worker
+    profiles: ["replicas"]
+    environment:
+      SERVER_ID: gpu-2
+      SERVER_TYPE: gpu
+      SLOTS: "4"
+      MAX_QUEUE: "20"
+    cpus: 2.0
+    mem_limit: 512m
+    ports: ["9012:8000"]
+
+  storage-server-2:
+    image: g064-worker
+    profiles: ["replicas"]
+    environment:
+      SERVER_ID: storage-2
+      SERVER_TYPE: storage
+      SLOTS: "2"
+      MAX_QUEUE: "20"
+    cpus: 0.5
+    mem_limit: 512m
+    ports: ["9013:8000"]
+
+  io-server-2:
+    image: g064-worker
+    profiles: ["replicas"]
+    environment:
+      SERVER_ID: io-2
+      SERVER_TYPE: io
+      SLOTS: "4"
+      MAX_QUEUE: "20"
+    cpus: 0.5
+    mem_limit: 512m
+    ports: ["9014:8000"]

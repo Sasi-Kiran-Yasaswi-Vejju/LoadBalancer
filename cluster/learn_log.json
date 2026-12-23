@@ -1,0 +1,621 @@
+[
+  {
+    "started": "12:13:16",
+    "version_before": 0,
+    "live_runs": 3,
+    "adrs_start": {
+      "scaler": {
+        "latency": 2.209287822035967,
+        "drops": 42.1751647508362,
+        "cpu": 0.5
+      },
+      "dispatch": {
+        "latency": 2.0653263114718983,
+        "drops": 39.39322587464195,
+        "overload": 0.5386023471529748
+      }
+    },
+    "score_before": 0.3857,
+    "scaling": {
+      "accepted": false,
+      "score": 0.3818
+    },
+    "dispatch": {
+      "skipped": "dispatcher not trained on the scaling cluster"
+    },
+    "score_after": 0.3857,
+    "changed": [],
+    "minutes": 3.0,
+    "version_after": 0
+  },
+  {
+    "started": "12:18:23",
+    "version_before": 0,
+    "live_runs": 9,
+    "adrs_start": {
+      "scaler": {
+        "latency": 2.3122,
+        "drops": 58.263752,
+        "cpu": 0.5028292973236197
+      },
+      "dispatch": {
+        "latency": 2.3122,
+        "drops": 58.263752,
+        "overload": 0.6583574913087431
+      }
+    },
+    "score_before": 0.3868,
+    "scaling": {
+      "accepted": false,
+      "score": 0.383
+    },
+    "dispatch": {
+      "skipped": "dispatcher not trained on the scaling cluster"
+    },
+    "score_after": 0.3868,
+    "changed": [],
+    "minutes": 2.3,
+    "version_after": 0
+  },
+  {
+    "started": "12:23:23",
+    "version_before": 0,
+    "live_runs": 14,
+    "adrs_start": {
+      "scaler": {
+        "latency": 1.159532886153745,
+        "drops": 24.651978960243206,
+        "cpu": 0.6245517430255698
+      },
+      "dispatch": {
+        "latency": 1.159532886153745,
+        "drops": 24.651978960243206,
+        "overload": 0.5192525740226722
+      }
+    },
+    "score_before": 0.3907,
+    "scaling": {
+      "accepted": false,
+      "score": 0.3868
+    },
+    "dispatch": {
+      "skipped": "dispatcher not trained on the scaling cluster"
+    },
+    "score_after": 0.3907,
+    "changed": [],
+    "minutes": 2.5,
+    "version_after": 0
+  },
+  {
+    "started": "12:29:23",
+    "version_before": 0,
+    "live_runs": 20,
+    "adrs_start": {
+      "scaler": {
+        "latency": 1.0385587955594662,
+        "drops": 20.41230201658561,
+        "cpu": 0.5297537365994631
+      },
+      "dispatch": {
+        "latency": 1.0385587955594662,
+        "drops": 20.41230201658561,
+        "overload": 0.5017063437220697
+      }
+    },
+    "score_before": 0.4109,
+    "scaling": {
+      "accepted": false,
+      "score": 0.4068
+    },
+    "dispatch": {
+      "skipped": "dispatcher not trained on the scaling cluster"
+    },
+    "score_after": 0.4109,
+    "changed": [],
+    "minutes": 2.9,
+    "version_after": 0
+  },
+  {
+    "started": "12:34:28",
+    "version_before": 0,
+    "live_runs": 25,
+    "adrs_start": {
+      "scaler": {
+        "latency": 3.0,
+        "drops": 100.0,
+        "cpu": 0.5036173597573317
+      },
+      "dispatch": {
+        "latency": 3.0,
+        "drops": 100.0,
+        "overload": 0.6366834236469365
+      }
+    },
+    "score_before": 0.3931,
+    "scaling": {
+      "accepted": false,
+      "score": 0.3892
+    },
+    "dispatch": {
+      "skipped": "dispatcher not trained on the scaling cluster"
+    },
+    "score_after": 0.3931,
+    "changed": [],
+    "minutes": 3.0,
+    "version_after": 0
+  },
+  {
+    "started": "12:39:58",
+    "version_before": 0,
+    "live_runs": 31,
+    "adrs_start": {
+      "scaler": {
+        "latency": 3.0,
+        "drops": 92.0,
+        "cpu": 0.5046044882439317
+      },
+      "dispatch": {
+        "latency": 3.0,
+        "drops": 92.0,
+        "overload": 0.8823580542428563
+      }
+    },
+    "score_before": 0.3932,
+    "scaling": {
+      "accepted": false,
+      "score": 0.3893
+    },
+    "dispatch": {
+      "skipped": "dispatcher not trained on the scaling cluster"
+    },
+    "score_after": 0.3932,
+    "changed": [],
+    "minutes": 2.4,
+    "version_after": 0
+  },
+  {
+    "started": "12:45:00",
+    "version_before": 0,
+    "live_runs": 36,
+    "adrs_start": {
+      "scaler": {
+        "latency": 1.3001892705939984,
+        "drops": 28.753519130520992,
+        "cpu": 0.5510527511647858
+      },
+      "dispatch": {
+        "latency": 1.3001892705939984,
+        "drops": 28.753519130520992,
+        "overload": 0.5613361661458052
+      }
+    },
+    "score_before": 0.4086,
+    "scaling": {
+      "accepted": false,
+      "score": 0.4045
+    },
+    "dispatch": {
+      "skipped": "dispatcher not trained on the scaling cluster"
+    },
+    "score_after": 0.4086,
+    "changed": [],
+    "minutes": 2.6,
+    "version_after": 0
+  },
+  {
+    "started": "12:50:01",
+    "version_before": 0,
+    "live_runs": 41,
+    "adrs_start": {
+      "scaler": {
+        "latency": 1.5139115052884617,
+        "drops": 21.182470635314765,
+        "cpu": 0.5098852490901705
+      },
+      "dispatch": {
+        "latency": 1.5050789386825338,
+        "drops": 21.182470635314765,
+        "overload": 0.5095902259242617
+      }
+    },
+    "score_before": 0.3894,
+    "scaling": {
+      "accepted": false,
+      "score": 0.3855
+    },
+    "dispatch": {
+      "skipped": "dispatcher not trained on the scaling cluster"
+    },
+    "score_after": 0.3894,
+    "changed": [],
+    "minutes": 2.9,
+    "version_after": 0
+  },
+  {
+    "started": "12:55:32",
+    "version_before": 0,
+    "live_runs": 47,
+    "adrs_start": {
+      "scaler": {
+        "latency": 3.0,
+        "drops": 100.0,
+        "cpu": 0.5012018155141773
+      },
+      "dispatch": {
+        "latency": 3.0,
+        "drops": 100.0,
+        "overload": 0.6343159440185479
+      }
+    },
+    "score_before": 0.4124,
+    "scaling": {
+      "accepted": false,
+      "score": 0.4083
+    },
+    "dispatch": {
+      "skipped": "dispatcher not trained on the scaling cluster"
+    },
+    "score_after": 0.4124,
+    "changed": [],
+    "minutes": 3.0,
+    "version_after": 0
+  },
+  {
+    "started": "13:00:32",
+    "version_before": 0,
+    "live_runs": 52,
+    "adrs_start": {
+      "scaler": {
+        "latency": 2.4738705823814207,
+        "drops": 54.437376799999996,
+        "cpu": 0.5631457778929395
+      },
+      "dispatch": {
+        "latency": 2.492776759147644,
+        "drops": 54.437376799999996,
+        "overload": 0.6980530927851598
+      }
+    },
+    "score_before": 0.4133,
+    "scaling": {
+      "accepted": false,
+      "score": 0.4092
+    },
+    "dispatch": {
+      "skipped": "dispatcher not trained on the scaling cluster"
+    },
+    "score_after": 0.4133,
+    "changed": [],
+    "minutes": 2.4,
+    "version_after": 0
+  },
+  {
+    "started": "13:05:41",
+    "version_before": 0,
+    "live_runs": 57,
+    "adrs_start": {
+      "scaler": {
+        "latency": 1.5456792595201274,
+        "drops": 24.651978960243206,
+        "cpu": 0.563925168650488
+      },
+      "dispatch": {
+        "latency": 1.532030359074139,
+        "drops": 24.651978960243206,
+        "overload": 0.532237982499418
+      }
+    },
+    "score_before": 0.5621,
+    "scaling": {
+      "accepted": true,
+      "score": 0.4995
+    },
+    "dispatch": {
+      "skipped": "dispatcher not trained on the scaling cluster"
+    },
+    "score_after": 0.4995,
+    "changed": [
+      "scaler"
+    ],
+    "minutes": 3.0,
+    "version_after": 1
+  },
+  {
+    "started": "13:10:48",
+    "version_before": 1,
+    "live_runs": 62,
+    "adrs_start": {
+      "scaler": {
+        "latency": 3.0,
+        "drops": 100.0,
+        "cpu": 0.5358649657992807
+      },
+      "dispatch": {
+        "latency": 3.0,
+        "drops": 100.0,
+        "overload": 0.8742529957742716
+      }
+    },
+    "score_before": 0.493,
+    "scaling": {
+      "accepted": false,
+      "score": 0.488
+    },
+    "dispatch": {
+      "skipped": "dispatcher not trained on the scaling cluster"
+    },
+    "score_after": 0.493,
+    "changed": [],
+    "minutes": 3.0,
+    "version_after": 1
+  },
+  {
+    "started": "13:16:17",
+    "version_before": 1,
+    "live_runs": 68,
+    "adrs_start": {
+      "scaler": {
+        "latency": 3.0,
+        "drops": 100.0,
+        "cpu": 0.5075279642141122
+      },
+      "dispatch": {
+        "latency": 3.0,
+        "drops": 100.0,
+        "overload": 1.0194639958448597
+      }
+    },
+    "score_before": 0.4934,
+    "scaling": {
+      "accepted": true,
+      "score": 0.4743
+    },
+    "dispatch": {
+      "skipped": "dispatcher not trained on the scaling cluster"
+    },
+    "score_after": 0.4743,
+    "changed": [
+      "scaler"
+    ],
+    "minutes": 2.8,
+    "version_after": 2
+  },
+  {
+    "started": "13:21:17",
+    "version_before": 2,
+    "live_runs": 73,
+    "adrs_start": {
+      "scaler": {
+        "latency": 2.3122,
+        "drops": 40.334926626632004,
+        "cpu": 0.6162630679575969
+      },
+      "dispatch": {
+        "latency": 2.3122,
+        "drops": 40.334926626632004,
+        "overload": 0.9551042513450968
+      }
+    },
+    "score_before": 0.5753,
+    "scaling": {
+      "accepted": false,
+      "score": 0.5695
+    },
+    "dispatch": {
+      "skipped": "dispatcher not trained on the scaling cluster"
+    },
+    "score_after": 0.5753,
+    "changed": [],
+    "minutes": 2.5,
+    "version_after": 2
+  },
+  {
+    "started": "13:26:23",
+    "version_before": 2,
+    "live_runs": 78,
+    "adrs_start": {
+      "scaler": {
+        "latency": 3.0,
+        "drops": 100.0,
+        "cpu": 0.6099954412102182
+      },
+      "dispatch": {
+        "latency": 3.0,
+        "drops": 100.0,
+        "overload": 0.6405259483398803
+      }
+    },
+    "score_before": 0.8633,
+    "scaling": {
+      "accepted": true,
+      "score": 0.8398
+    },
+    "dispatch": {
+      "skipped": "dispatcher not trained on the scaling cluster"
+    },
+    "score_after": 0.8398,
+    "changed": [
+      "scaler"
+    ],
+    "minutes": 2.9,
+    "version_after": 3
+  },
+  {
+    "started": "13:31:27",
+    "version_before": 3,
+    "live_runs": 83,
+    "adrs_start": {
+      "scaler": {
+        "latency": 3.0,
+        "drops": 100.0,
+        "cpu": 0.5475712010577506
+      },
+      "dispatch": {
+        "latency": 3.0,
+        "drops": 100.0,
+        "overload": 0.7885120469093996
+      }
+    },
+    "score_before": 0.8419,
+    "scaling": {
+      "accepted": false,
+      "score": 0.8335
+    },
+    "dispatch": {
+      "skipped": "dispatcher not trained on the scaling cluster"
+    },
+    "score_after": 0.8419,
+    "changed": [],
+    "minutes": 2.8,
+    "version_after": 3
+  },
+  {
+    "started": "13:37:02",
+    "version_before": 3,
+    "live_runs": 89,
+    "adrs_start": {
+      "scaler": {
+        "latency": 3.0,
+        "drops": 100.0,
+        "cpu": 0.5109278577472547
+      },
+      "dispatch": {
+        "latency": 3.0,
+        "drops": 100.0,
+        "overload": 0.9004925874506491
+      }
+    },
+    "score_before": 0.8419,
+    "scaling": {
+      "accepted": false,
+      "score": 0.8335
+    },
+    "dispatch": {
+      "skipped": "dispatcher not trained on the scaling cluster"
+    },
+    "score_after": 0.8419,
+    "changed": [],
+    "minutes": 2.5,
+    "version_after": 3
+  },
+  {
+    "started": "13:42:02",
+    "version_before": 3,
+    "live_runs": 94,
+    "adrs_start": {
+      "scaler": {
+        "latency": 2.282022076728273,
+        "drops": 40.3349575251528,
+        "cpu": 0.6075796428236089
+      },
+      "dispatch": {
+        "latency": 2.322314673692703,
+        "drops": 40.334952457381895,
+        "overload": 0.668289463648515
+      }
+    },
+    "score_before": 0.9401,
+    "scaling": {
+      "accepted": true,
+      "score": 0.8997
+    },
+    "dispatch": {
+      "skipped": "dispatcher not trained on the scaling cluster"
+    },
+    "score_after": 0.8997,
+    "changed": [
+      "scaler"
+    ],
+    "minutes": 2.9,
+    "version_after": 4
+  },
+  {
+    "started": "13:47:16",
+    "version_before": 4,
+    "live_runs": 99,
+    "adrs_start": {
+      "scaler": {
+        "latency": 3.0,
+        "drops": 100.0,
+        "cpu": 0.5795449028365264
+      },
+      "dispatch": {
+        "latency": 3.0,
+        "drops": 100.0,
+        "overload": 0.9216464288279558
+      }
+    },
+    "score_before": 0.9232,
+    "scaling": {
+      "accepted": false,
+      "score": 0.914
+    },
+    "dispatch": {
+      "skipped": "dispatcher not trained on the scaling cluster"
+    },
+    "score_after": 0.9232,
+    "changed": [],
+    "minutes": 2.9,
+    "version_after": 4
+  },
+  {
+    "started": "13:52:17",
+    "version_before": 4,
+    "live_runs": 104,
+    "adrs_start": {
+      "scaler": {
+        "latency": 3.0,
+        "drops": 100.0,
+        "cpu": 0.5250677085991061
+      },
+      "dispatch": {
+        "latency": 3.0,
+        "drops": 100.0,
+        "overload": 1.034474288474986
+      }
+    },
+    "score_before": 0.9232,
+    "scaling": {
+      "accepted": false,
+      "score": 0.914
+    },
+    "dispatch": {
+      "skipped": "dispatcher not trained on the scaling cluster"
+    },
+    "score_after": 0.9232,
+    "changed": [],
+    "minutes": 2.8,
+    "version_after": 4
+  },
+  {
+    "started": "13:57:46",
+    "version_before": 4,
+    "live_runs": 110,
+    "adrs_start": {
+      "scaler": {
+        "latency": 3.0,
+        "drops": 92.0,
+        "cpu": 0.5066214577603124
+      },
+      "dispatch": {
+        "latency": 3.0,
+        "drops": 92.0,
+        "overload": 1.1692697384913762
+      }
+    },
+    "score_before": 0.9233,
+    "scaling": {
+      "accepted": true,
+      "score": 0.7943
+    },
+    "dispatch": {
+      "skipped": "dispatcher not trained on the scaling cluster"
+    },
+    "score_after": 0.7943,
+    "changed": [
+      "scaler"
+    ],
+    "minutes": 2.5,
+    "version_after": 5
+  }
+]

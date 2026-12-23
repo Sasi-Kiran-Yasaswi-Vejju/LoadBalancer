@@ -1,0 +1,101 @@
+# G064 - Milestone 2: the mini-cloud. Four heterogeneous servers, one image.
+# Start:  docker compose up -d --build      Stop:  docker compose down
+services:
+  cpu-server:
+    build: ./worker
+    image: g064-worker
+    environment:
+      SERVER_ID: cpu-1
+      SERVER_TYPE: cpu
+      SLOTS: "2"
+      MAX_QUEUE: "20"
+    cpus: 2.0
+    mem_limit: 512m
+    ports: ["8001:8000"]
+
+  gpu-server:            # emulated: more cores + 4x speed on "ml" jobs
+    build: ./worker
+    image: g064-worker
+    environment:
+      SERVER_ID: gpu-1
+      SERVER_TYPE: gpu
+      SLOTS: "4"
+      MAX_QUEUE: "20"
+    cpus: 4.0
+    mem_limit: 512m
+    ports: ["8002:8000"]
+
+  storage-server:
+    build: ./worker
+    image: g064-worker
+    environment:
+      SERVER_ID: storage-1
+      SERVER_TYPE: storage
+      SLOTS: "2"
+      MAX_QUEUE: "20"
+    cpus: 1.0
+    mem_limit: 512m
+    ports: ["8003:8000"]
+
+  io-server:
+    build: ./worker
+    image: g064-worker
+    environment:
+      SERVER_ID: io-1
+      SERVER_TYPE: io
+      SLOTS: "4"
+      MAX_QUEUE: "20"
+    cpus: 1.0
+    mem_limit: 512m
+    ports: ["8004:8000"]
+
+  # ---------- Milestone 7b: one extra replica per pool ----------
+  # The "replicas" profile keeps them OFF on a normal `docker compose up -d`.
+  # The scaler starts/stops them during a run:  docker compose up -d cpu-server-2 / docker compose stop cpu-server-2
+  cpu-server-2:
+    image: g064-worker
+    profiles: ["replicas"]
+    environment:
+      SERVER_ID: cpu-2
+      SERVER_TYPE: cpu
+      SLOTS: "2"
+      MAX_QUEUE: "20"
+    cpus: 2.0
+    mem_limit: 512m
+    ports: ["8011:8000"]
+
+  gpu-server-2:
+    image: g064-worker
+    profiles: ["replicas"]
+    environment:
+      SERVER_ID: gpu-2
+      SERVER_TYPE: gpu
+      SLOTS: "4"
+      MAX_QUEUE: "20"
+    cpus: 4.0
+    mem_limit: 512m
+    ports: ["8012:8000"]
+
+  storage-server-2:
+    image: g064-worker
+    profiles: ["replicas"]
+    environment:
+      SERVER_ID: storage-2
+      SERVER_TYPE: storage
+      SLOTS: "2"
+      MAX_QUEUE: "20"
+    cpus: 1.0
+    mem_limit: 512m
+    ports: ["8013:8000"]
+
+  io-server-2:
+    image: g064-worker
+    profiles: ["replicas"]
+    environment:
+      SERVER_ID: io-2
+      SERVER_TYPE: io
+      SLOTS: "4"
+      MAX_QUEUE: "20"
+    cpus: 1.0
+    mem_limit: 512m
+    ports: ["8014:8000"]

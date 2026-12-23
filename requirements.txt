@@ -1,0 +1,9 @@
+numpy
+pandas
+requests
+gymnasium
+stable-baselines3
+torch
+pmdarima
+fastapi
+uvicorn
