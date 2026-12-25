@@ -79,6 +79,7 @@ python test_cluster.py                   # smoke test
 | Live dispatch comparison | `python dispatcher.py` |
 | One live scaling demo with dashboard | `docker compose stop` then `python scale_live.py demo dqn_adrs_s2 rl_joint` |
 | Nonstop live system + learning | `docker compose stop` then `python live_system.py rate=12` (see §6 on the rate) |
+| Demo: the 4-laptop setup on one laptop | `powershell -ExecutionPolicy Bypass -File demo.ps1` (stop: `stop_demo.ps1`), see `DEMO.md` |
 | Dashboard with made-up data | `python dashboard.py test` |
 | On the 4-laptop cluster | see §7.3: `python node_agent.py laptopN` on laptops 1–3, then `python live_system.py cluster rate=12` on laptop 4 |
 | Train DQN with / without ADRS | `python train_dqn.py adrs 2`, `python train_dqn.py fixed 2`, then `python compare_adrs.py` |
@@ -218,7 +219,7 @@ on the dashboard. Tested on one machine with 3 simulated laptops (§7.2); first 
 **Software:**
 - [ ] Memory and speed for multi-hour runs (rows are kept in memory; fine for ~1–2 h).
 - [ ] Clean-up: remove old `*_last.zip` / `*candidate*.zip`, one config file instead of constants in scripts.
-- [ ] Short demo script / video for the presentation.
+- [x] Demo script: `demo.ps1`, `stop_demo.ps1`, talking points in `DEMO.md` (one laptop; a video is still open)
 
 ## 7. Running on 4 laptops (mentor's request)
 

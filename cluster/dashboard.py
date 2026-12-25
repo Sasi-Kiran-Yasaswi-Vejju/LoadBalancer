@@ -191,7 +191,7 @@ async function tick(){
     $("nodes_rows").innerHTML=h}
   if(s.learning){const L=s.learning;$("learn_card").style.display="";
     $("learn_head").innerHTML=`model version <b>${L.version}</b> · dispatch <b>${L.dispatch}</b> · scaling <b>${L.scaler}</b> · ${L.segments} live segments saved · `+
-      (L.running?'<span class="y">learning cycle running…</span>':L.waiting_for>0?`first cycle after ${L.waiting_for} more segment(s)`:`next cycle in ${fmt(L.next_in/60,1)} min`);
+      (L.off?'<span class="m">learning is off for this run</span>':L.running?'<span class="y">learning cycle running…</span>':L.waiting_for>0?`first cycle after ${L.waiting_for} more segment(s)`:`next cycle in ${fmt(L.next_in/60,1)} min`);
     const ph=x=>!x?"–":x.skipped?'<span class="m">skipped</span>':(x.accepted?'<span class="y">accepted</span> ':'<span class="m">rejected</span> ')+fmt(x.score,3);
     $("learn_rows").innerHTML=L.log.slice().reverse().map(e=>`<tr><td>${e.started}</td><td>${e.live_runs}</td><td>${fmt(e.score_before,3)}</td><td>${ph(e.scaling)}</td><td>${ph(e.dispatch)}</td><td><b>${fmt(e.score_after,3)}</b>${e.changed&&e.changed.length?' → v'+e.version_after:''}</td><td>${e.minutes} min</td></tr>`).join("")||'<tr><td colspan="7" class="m">no cycle finished yet</td></tr>';
     $("learn_swaps").innerHTML=L.swaps.length?"swapped in live: "+L.swaps.map(w=>`t=${fmt(w.t,0)} s → v${w.version} (${w.changed.join(", ")})`).join(" · "):"no model swapped in yet"}

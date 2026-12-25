@@ -7,6 +7,7 @@ G064 - Milestone 13: the NONSTOP live system that keeps learning.
     python live_system.py rate=18 max_rate=20             # windows busier than max_rate are capped (default 20)
     python live_system.py cluster rate=12                 # Milestone 14: on the 4-laptop cluster (nodes.json)
     python live_system.py rate=12 burst=60:30:40           # overload test: 40 req/s from t=60 s, for 30 s (no cap)
+    python live_system.py learn=off                       # no background learning (used by demo.ps1)
     then open http://localhost:8050 ; press Ctrl+C to stop (everything is saved)
 
 What runs, and how often:
@@ -54,11 +55,12 @@ LEARN_EVERY_S = 300             # start a background learning cycle every 5 minu
 LEARN_AFTER_SEGMENTS = 3        # ... once at least 3 live segments are saved
 MODELS_FILE = "live_models.json"
 LEARN_LOG = "learn_log.json"
+STOP_FILE = "stop_live.tmp"     # stop_demo.ps1 creates it: same as pressing Ctrl+C here
 
 
 # ---------- BLOCK 1: which agents are live (plain dict, swapped in place) ----------
 live = {"dispatch": None, "scaler": None, "models": None, "mtime": 0.0, "new_scaler": False,
-        "learner": None, "last_learn": 0.0, "segments_saved": 0, "swaps": []}
+        "learn": True, "learner": None, "last_learn": 0.0, "segments_saved": 0, "swaps": []}
 
 
 def model_path(kind, name):
@@ -177,6 +179,8 @@ def window_at(elapsed):
 
 # ---------- BLOCK 3: background learning ----------
 def maybe_start_learner():
+    if not live["learn"]:                         # learn=off: the agents stay as they are for this run
+        return
     running = live["learner"] is not None and live["learner"].poll() is None
     if running or live["segments_saved"] < LEARN_AFTER_SEGMENTS or time.time() - live["last_learn"] < LEARN_EVERY_S:
         return
@@ -199,7 +203,7 @@ def learning_status():
     running = live["learner"] is not None and live["learner"].poll() is None
     m = live["models"] or {}
     return {"version": m.get("version", 0), "dispatch": os.path.basename(m.get("dispatch", "")),
-            "scaler": os.path.basename(m.get("scaler", "")), "running": running,
+            "scaler": os.path.basename(m.get("scaler", "")), "running": running, "off": not live["learn"],
             "segments": live["segments_saved"],
             "next_in": None if running else max(0, LEARN_EVERY_S - (time.time() - live["last_learn"])),
             "waiting_for": max(0, LEARN_AFTER_SEGMENTS - live["segments_saved"]),
@@ -261,6 +265,8 @@ def save_segment(seg, rows, events, meter, t0):
 # ---------- BLOCK 5: the main loop ----------
 def main(dispatch_name, scaler_name, rate, max_rate, burst=None):
     keep_awake()
+    if os.path.exists(STOP_FILE):                 # left over from an earlier stop
+        os.remove(STOP_FILE)
     L.EXPERIMENT.update({"base_rate": rate, "max_rate": max_rate})   # the scaler's forecast uses the same rates
     if not os.path.exists(MODELS_FILE) or "fresh" in sys.argv:
         write_models({"version": 0, "dispatch": model_path("dispatch", dispatch_name),
@@ -315,6 +321,9 @@ def main(dispatch_name, scaler_name, rate, max_rate, burst=None):
                 delay = t0 + task["t"] - time.time()
                 if delay > 0:
                     time.sleep(delay)
+                if i % 10 == 0 and os.path.exists(STOP_FILE):
+                    os.remove(STOP_FILE)
+                    raise KeyboardInterrupt
                 if i % 200 == 0:
                     check_for_new_models(t0)
                 view = L.pool_view()
@@ -379,6 +388,8 @@ if __name__ == "__main__":
             rate = float(a.split("=")[1])
         elif a.startswith("max_rate="):
             max_rate = float(a.split("=")[1])
+        elif a == "learn=off":
+            live["learn"] = False
         elif a.startswith("burst="):
             burst = dict(zip(("start", "length", "rate"), map(float, a.split("=")[1].split(":"))))
     WINDOWS = workload.load_windows()
