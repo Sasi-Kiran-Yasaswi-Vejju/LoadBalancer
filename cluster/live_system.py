@@ -55,12 +55,14 @@ LEARN_EVERY_S = 300             # start a background learning cycle every 5 minu
 LEARN_AFTER_SEGMENTS = 3        # ... once at least 3 live segments are saved
 MODELS_FILE = "live_models.json"
 LEARN_LOG = "learn_log.json"
+KEEP_S = 180                    # seconds of finished requests kept in memory (dashboard, live ADRS)
+KEEP_ADRS_S = 900               # the ADRS weight charts go back 15 minutes, like the other charts
 STOP_FILE = "stop_live.tmp"     # stop_demo.ps1 creates it: same as pressing Ctrl+C here
 
 
 # ---------- BLOCK 1: which agents are live (plain dict, swapped in place) ----------
 live = {"dispatch": None, "scaler": None, "models": None, "mtime": 0.0, "new_scaler": False,
-        "learn": True, "learner": None, "last_learn": 0.0, "segments_saved": 0, "swaps": []}
+        "learn": True, "learner": None, "last_learn": 0.0, "segments_saved": 0, "swaps": [], "n_swaps": 0}
 
 
 def model_path(kind, name):
@@ -94,6 +96,7 @@ def check_for_new_models(t0):
     if os.path.getmtime(MODELS_FILE) != live["mtime"]:
         before = dict(live["models"])
         load_agents()
+        live["n_swaps"] += 1
         live["swaps"].append({"t": round(time.time() - t0, 1), "version": live["models"]["version"],
                               "dispatch": os.path.basename(live["models"]["dispatch"]),
                               "scaler": os.path.basename(live["models"]["scaler"]),
@@ -251,14 +254,40 @@ def snapshot():
 
 # ---------- BLOCK 4: save one finished segment as a run ----------
 def save_segment(seg, rows, events, meter, t0):
-    mine = [r for r in rows if r["run_id"] == seg["run_id"]]
+    # this segment's requests, plus any of an earlier segment that came back after it was saved
+    mine = [r for r in list(rows) if r["run_id"] <= seg["run_id"] and not r.get("saved")]
     lo, hi = seg["t_start"], seg["t_end"]
-    evs = [e for e in events if lo <= e.get("t", -1) < hi]
-    adrs = [h for h in L.feed["adrs_history"] if lo <= h["t"] < hi]
+    evs = [e for e in list(events) if lo <= e.get("t", -1) < hi]
+    adrs = [h for h in list(L.feed["adrs_history"]) if lo <= h["t"] < hi]
     cpu = {"cpu_seconds": seg["cpu_end"] - seg["cpu_start"]}
     exp = dict(seg["experiment"], live=True)
     L.save(mine, evs, seg["run_id"], seg["label"], cpu, experiment=exp, adrs_history=adrs)
+    for r in mine:
+        r["saved"] = True
     live["segments_saved"] += 1
+
+
+def drop_oldest(items, is_old):
+    # remove the old entries at the front, in place; other threads may append at the end meanwhile
+    n = 0
+    while n < len(items) and is_old(items[n]):
+        n += 1
+    del items[:n]
+
+
+def forget_old(rows, events, arrived, seg, t0):
+    # memory stays flat in long runs: everything dropped here is already in task_log.db and in the totals
+    now = time.time()
+    with L.lock:
+        rows[:] = [r for r in rows if not r.get("saved") or r["finished_at"] > now - KEEP_S]
+    drop_oldest(arrived, lambda a: a < now - KEEP_S)
+    drop_oldest(L.feed["dispatch_log"], lambda d: d[0] < now - KEEP_S)
+    drop_oldest(events, lambda e: e.get("t", 0) < seg["t_end"] - KEEP_S)
+    drop_oldest(L.feed["adrs_history"], lambda h: h["t"] < now - t0 - KEEP_ADRS_S)
+    for a in L.feed["adrs"].values():
+        del a["log"][:-10]
+    del segment_map[:-3]                          # window_at only needs the segment playing now
+    del live["swaps"][:-6]                        # the dashboard shows six
 
 
 # ---------- BLOCK 5: the main loop ----------
@@ -330,7 +359,7 @@ def main(dispatch_name, scaler_name, rate, max_rate, burst=None):
                 pool, shed = admission(task, view, pool, L.gate)      # overload: right pools only, or reject
                 if shed:
                     now = time.time()
-                    L.feed["dispatch_log"].append((now, True, pool == BEST_SERVER[task["job_kind"]]))
+                    L.count_dispatch(now, True, pool == BEST_SERVER[task["job_kind"]])
                     arrived.append(now)
                     L.shed_task(task, pool, view, run_id, label, now, rows)
                     continue
@@ -340,7 +369,7 @@ def main(dispatch_name, scaler_name, rate, max_rate, burst=None):
                 full = view[pool]["inflight"] >= view[pool]["slots"]
                 best = BEST_SERVER[task["job_kind"]]
                 now = time.time()
-                L.feed["dispatch_log"].append((now, full, best == pool))
+                L.count_dispatch(now, full, best == pool)
                 L.feed["decisions"].appendleft({"t": round(now - t0, 1), "kind": task["job_kind"],
                                                 "work": round(task["work_units"]), "pool": pool,
                                                 "replica": replica, "best": best == pool,
@@ -350,6 +379,7 @@ def main(dispatch_name, scaler_name, rate, max_rate, burst=None):
             seg["t_end"], seg["cpu_end"] = time.time() - t0, meter["cpu_seconds"]
             if previous:                          # save the segment BEFORE this one: its tasks are all back
                 save_segment(previous, rows, events, meter, t0)
+                forget_old(rows, events, arrived, previous, t0)
             previous = seg
             pointer = pointer_next
             check_for_new_models(t0)
@@ -370,11 +400,10 @@ def main(dispatch_name, scaler_name, rate, max_rate, burst=None):
     if live["learner"] is not None and live["learner"].poll() is None:
         print("A learning cycle is still running in the background; it will finish on its own.")
     L.shutdown_cluster()
-    ok = [r["latency_s"] for r in rows if r["status"] == "ok"]
-    shed = sum(1 for r in rows if r["status"] == "shed")
-    print(f"\n{len(rows)} requests in {time.time() - t0:.0f} s, {live['segments_saved']} segments saved, "
-          f"mean latency {sum(ok) / max(1, len(ok)):.3f} s, failed {len(rows) - len(ok) - shed}, shed {shed}, "
-          f"CPU-seconds {meter['cpu_seconds']:.0f}, model swaps {len(live['swaps'])}")
+    c = L.feed["count"]
+    print(f"\n{c['done']} requests in {time.time() - t0:.0f} s, {live['segments_saved']} segments saved, "
+          f"mean latency {c['latency_sum'] / max(1, c['ok']):.3f} s, failed {c['failed']}, shed {c['shed']}, "
+          f"CPU-seconds {meter['cpu_seconds']:.0f}, model swaps {live['n_swaps']}")
     print("Scaling cluster stopped." + ("" if L.CLUSTER else
           " Start your main cluster again with:  docker compose up -d"))
 

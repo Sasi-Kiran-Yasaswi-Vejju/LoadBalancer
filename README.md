@@ -236,7 +236,10 @@ on the dashboard. Tested on one machine with 3 simulated laptops (§7.2); first 
 - [ ] PPO and tabular Q-learning dispatch baselines, if reviewers ask (paper compares DQN/PPO/Q-learning).
 
 **Software:**
-- [ ] Memory and speed for multi-hour runs (rows are kept in memory; fine for ~1–2 h).
+- [x] Memory and speed for multi-hour runs: `live_system.py` keeps only the last 3 minutes of saved requests; the totals are
+      running counters. 25 Dec, 20 min at `rate=18` with learning on: memory (private bytes) 940.6 MB from minute 4 to 20,
+      and the dashboard totals equal `task_log.db` (20,092 requests, 76 shed, 1 failed, mean 0.196 s). Requests that finish
+      after their segment was saved now reach the database too
 - [ ] Clean-up: remove old `*_last.zip` / `*candidate*.zip`, one config file instead of constants in scripts.
 - [x] Demo script: `demo.ps1`, `stop_demo.ps1`, talking points in `DEMO.md` (one laptop; a video is still open)
 

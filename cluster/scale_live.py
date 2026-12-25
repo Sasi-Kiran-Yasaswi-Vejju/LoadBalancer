@@ -28,6 +28,7 @@ weights and measurements are saved in task_log.db (table adrs_live) for the next
 import os
 import sys
 import json
+import math
 import time
 import random
 import sqlite3
@@ -42,7 +43,6 @@ if "cluster" in sys.argv:                         # Milestone 14: the 4-laptop c
     os.environ["G064_NODES"] = "nodes.json"
     sys.argv.remove("cluster")
 
-import statistics
 from collections import deque
 
 import adrs as A
@@ -264,12 +264,53 @@ LIVE_EPISODE_S = 15.0
 feed = {"state": "idle"}
 
 
+# Totals are running counters, so a run of many hours does not need its old requests in memory
+# (live_system.py keeps only the last few minutes; every request is in task_log.db).
+def new_count():
+    return {"sent": 0, "best": 0, "done": 0, "ok": 0, "failed": 0, "shed": 0, "latency_sum": 0.0, "histogram": {}}
+
+
+def count_dispatch(now, full, best):
+    # one dispatch decision: for the dashboard, live ADRS (recent ones) and the totals
+    feed["dispatch_log"].append((now, full, best))
+    feed["count"]["sent"] += 1
+    feed["count"]["best"] += best
+
+
+def add_row(rows, row):
+    # one finished (or shed) request; called from many threads
+    with lock:
+        rows.append(row)
+        c = feed["count"]
+        c["done"] += 1
+        if row["status"] == "ok":
+            c["ok"] += 1
+            c["latency_sum"] += row["latency_s"]
+            b = math.floor(math.log(max(row["latency_s"], 1e-4)) / HISTOGRAM_STEP)
+            c["histogram"][b] = c["histogram"].get(b, 0) + 1
+        else:
+            c["shed" if row["status"] == "shed" else "failed"] += 1
+
+
+HISTOGRAM_STEP = math.log(1.01)      # latency bins 1% wide: the p95 of the whole run is right to about 1%
+
+
+def total_p95(c):
+    if not c["ok"]:
+        return None
+    rank, seen = int(0.95 * (c["ok"] - 1)), 0
+    for b in sorted(c["histogram"]):
+        seen += c["histogram"][b]
+        if seen > rank:
+            return math.exp((b + 0.5) * HISTOGRAM_STEP)
+
+
 def new_feed(label, dispatch_name, scaler_name, duration, run_id):
     feed.clear()
     feed.update({"state": "starting", "label": label, "dispatch": dispatch_name, "scaler": scaler_name,
                  "run_id": run_id, "duration": duration, "t0": None, "t": 0.0,
                  "decisions": deque(maxlen=12), "scaler_decisions": deque(maxlen=8), "series": deque(maxlen=900),
-                 "dispatch_log": [], "last_obs": None, "totals": {}, "adrs_history": [],
+                 "dispatch_log": [], "count": new_count(), "last_obs": None, "totals": {}, "adrs_history": [],
                  "adrs": {"dispatch": A.new_adrs(A.DISPATCH_OBJECTIVES), "scaler": A.new_adrs(A.SCALER_OBJECTIVES)}})
 
 
@@ -281,7 +322,7 @@ def p95(values):
 def live_episode(rows, since, until, cpu_used):
     # the numbers ADRS needs, measured on the tasks of one 15-second live episode
     done = [r for r in rows if since <= r["finished_at"] < until]
-    sent = [d for d in feed["dispatch_log"] if since <= d[0] < until]
+    sent = [d for d in list(feed["dispatch_log"]) if since <= d[0] < until]
     if not done or not sent:
         return None
     ok = [r["latency_s"] for r in done if r["status"] == "ok"]
@@ -297,20 +338,18 @@ def update_feed(t0, rows, meter, marks):
     rows = list(rows)                                            # other threads keep appending
     with lock:
         n_running = sum(1 for r in REPLICAS if status[r] in ("active", "starting"))
-    log = feed["dispatch_log"]
+        c = dict(feed["count"], histogram=dict(feed["count"]["histogram"]))
+    log = list(feed["dispatch_log"])
     recent = [r["latency_s"] for r in rows if r["status"] == "ok" and r["finished_at"] > now - 10]
     last_obs = feed["last_obs"] or {}
     feed["t"] = now - t0
     feed["series"].append({"t": round(now - t0, 1), "rate": sum(1 for d in log if d[0] > now - 5) / 5,
                            "forecast": last_obs.get("rate_forecast"), "p95": p95(recent),
                            "replicas": n_running})
-    ok = [r["latency_s"] for r in rows if r["status"] == "ok"]
-    feed["totals"] = {"sent": len(log), "done": len(rows),
-                      "failed": sum(1 for r in rows if r["status"] not in ("ok", "shed")),
-                      "shed": sum(1 for r in rows if r["status"] == "shed"),
-                      "mean_latency": statistics.mean(ok) if ok else None, "p95_latency": p95(ok),
+    feed["totals"] = {"sent": c["sent"], "done": c["done"], "failed": c["failed"], "shed": c["shed"],
+                      "mean_latency": c["latency_sum"] / c["ok"] if c["ok"] else None, "p95_latency": total_p95(c),
                       "cpu_seconds": meter["cpu_seconds"],
-                      "best_server_%": 100 * sum(1 for d in log if d[2]) / len(log) if log else None}
+                      "best_server_%": 100 * c["best"] / c["sent"] if c["sent"] else None}
     if now - marks["since"] >= LIVE_EPISODE_S:                    # ---- one live episode ends: ADRS ----
         observed = live_episode(rows, marks["since"], now, meter["cpu_seconds"] - marks["cpu"])
         if observed:
@@ -342,7 +381,8 @@ def snapshot():
     if feed.get("state") == "idle":
         return {"state": "idle", "pools": SERVER_IDS, "replicas": reps}
     last = {}
-    for h in feed["adrs_history"]:
+    history = list(feed["adrs_history"])
+    for h in history:
         last[h["agent"]] = h
     return {"state": feed["state"], "label": feed["label"], "dispatch": feed["dispatch"], "scaler": feed["scaler"],
             "t": feed["t"], "duration": feed["duration"], "pools": SERVER_IDS, "replicas": reps,
@@ -350,7 +390,7 @@ def snapshot():
             "scaler_decisions": list(feed["scaler_decisions"]), "totals": feed["totals"],
             "adrs": {k: {"weights": a["w"], "objectives": a["objectives"], "last": last.get(k)}
                      for k, a in feed["adrs"].items()},
-            "adrs_history": feed["adrs_history"]}
+            "adrs_history": history}
 
 
 # ---------- BLOCK 3: the scaler loop and the resource meter ----------
@@ -373,7 +413,7 @@ def scaler_loop(scaler, stop, t0, arrived_times, forecasts, events, meter, windo
         elapsed = time.time() - t0
         window = (window_at(elapsed) if window_at else
                   EXPERIMENT["start"] + int(elapsed / EXPERIMENT["window_seconds"]))
-        recent = [a for a in arrived_times if a > time.time() - scaling.SCALE_INTERVAL_S]
+        recent = [a for a in list(arrived_times) if a > time.time() - scaling.SCALE_INTERVAL_S]
         fc = forecasts.get(window)
         rate_now = len(recent) / scaling.SCALE_INTERVAL_S
         rate_fc = (sum(scaling.expected_rate(x, EXPERIMENT["base_rate"], EXPERIMENT["gain"],
@@ -411,10 +451,10 @@ def scaler_loop(scaler, stop, t0, arrived_times, forecasts, events, meter, windo
 # ---------- BLOCK 4: one request ----------
 def shed_task(task, pool, state, run_id, label, arrived_at, rows):
     # admission control said no: answer at once, send nothing to the cluster, log it as "shed"
-    rows.append({"run_id": run_id, "policy": label, "task_id": task["task_id"], "window": task["window"],
-                 "job_kind": task["job_kind"], "work_units": task["work_units"], "server_id": pool,
-                 "replica_id": None, "state": json.dumps(state), "arrived_at": arrived_at, "status": "shed",
-                 "wait_s": None, "run_s": None, "finished_at": time.time(), "latency_s": 0.0})
+    add_row(rows, {"run_id": run_id, "policy": label, "task_id": task["task_id"], "window": task["window"],
+                   "job_kind": task["job_kind"], "work_units": task["work_units"], "server_id": pool,
+                   "replica_id": None, "state": json.dumps(state), "arrived_at": arrived_at, "status": "shed",
+                   "wait_s": None, "run_s": None, "finished_at": time.time(), "latency_s": 0.0})
 
 
 def send_task(task, pool, replica, state, run_id, label, arrived_at, rows, events, t0):
@@ -441,7 +481,7 @@ def send_task(task, pool, replica, state, run_id, label, arrived_at, rows, event
         with lock:
             inflight[replica] -= 1
         note_result(replica, row["status"] == "error_connection", events, t0)
-        rows.append(row)
+        add_row(rows, row)
 
 
 # ---------- BLOCK 5: one full run (dispatch policy + scaling policy) ----------
@@ -478,7 +518,7 @@ def run(dispatch_name, scaler_name, arrivals, forecasts):
             pool = policy(task, view, memory)              # dispatch: which pool
             pool, shed = admission(task, view, pool, gate)  # overload: right pools only, or reject
             if shed:
-                feed["dispatch_log"].append((time.time(), True, pool == BEST_SERVER[task["job_kind"]]))
+                count_dispatch(time.time(), True, pool == BEST_SERVER[task["job_kind"]])
                 arrived_times.append(time.time())
                 shed_task(task, pool, view, run_id, label, time.time(), rows)
                 continue
@@ -487,7 +527,7 @@ def run(dispatch_name, scaler_name, arrivals, forecasts):
                 inflight[replica] += 1
             full = view[pool]["inflight"] >= view[pool]["slots"]
             best = BEST_SERVER[task["job_kind"]]
-            feed["dispatch_log"].append((time.time(), full, best == pool))
+            count_dispatch(time.time(), full, best == pool)
             feed["decisions"].appendleft({"t": round(time.time() - t0, 1), "kind": task["job_kind"],
                                           "work": round(task["work_units"]), "pool": pool, "replica": replica,
                                           "best": best == pool, "best_server": best, "overload": full})
