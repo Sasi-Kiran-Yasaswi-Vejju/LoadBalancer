@@ -4,7 +4,9 @@ G064 - Milestone 13: the NONSTOP live system that keeps learning.
     docker compose stop                                   # the main cluster must not compete for CPU
     python live_system.py                                 # dqn_adrs_s2 + rl_joint, 18 req/s on average
     python live_system.py dqn_joint_s4 rl_joint_s4 rate=16
+    python live_system.py rate=18 max_rate=20             # windows busier than max_rate are capped (default 20)
     python live_system.py cluster rate=12                 # Milestone 14: on the 4-laptop cluster (nodes.json)
+    python live_system.py rate=12 burst=60:30:40           # overload test: 40 req/s from t=60 s, for 30 s (no cap)
     then open http://localhost:8050 ; press Ctrl+C to stop (everything is saved)
 
 What runs, and how often:
@@ -41,9 +43,10 @@ import fast_policy as F
 import scale_live as L
 import scaling
 import workload
-from scheduling import POLICIES, SERVER_IDS, BEST_SERVER, MODEL_FILES
+from scheduling import POLICIES, SERVER_IDS, BEST_SERVER, MODEL_FILES, admission
 
 SEGMENT_WINDOWS = 30            # 30 windows x 2 s = one 60-second segment = one saved run
+MAX_RATE = 20.0                 # req/s: busier trace windows are scaled down to this (max_rate=...)
 TRACE = (576, 1160)             # the windows the stream loops over (forecasts exist for all of them)
 START_WINDOW = 976
 LEARN_EVERY_S = 300             # start a background learning cycle every 5 minutes ...
@@ -106,16 +109,58 @@ def scaler_proxy(obs, memory):
 
 
 # ---------- BLOCK 2: the endless request stream ----------
-def next_segment(pointer, number, rate, t_offset):
+def next_segment(pointer, number, rate, max_rate, t_offset):
     n = min(SEGMENT_WINDOWS, TRACE[1] - pointer)
     exp = {"start": pointer, "n_windows": n, "base_rate": rate, "gain": 5.0, "window_seconds": 2.0,
-           "seed": 1000 + number}
+           "seed": 1000 + number, "max_rate": max_rate}
     arrivals = workload.make_arrivals(WINDOWS, **exp)
     for a in arrivals:
         a["t"] += t_offset
         a["task_id"] = f"L{number}-{a['task_id']}"
     nxt = pointer + n if pointer + n < TRACE[1] else TRACE[0]
     return exp, arrivals, nxt
+
+
+def add_burst(arrivals, exp, t_offset, number, burst):
+    # overload test: between t = start and start + length the stream runs at burst["rate"] instead
+    lo = max(burst["start"], t_offset)
+    hi = min(burst["start"] + burst["length"], t_offset + exp["n_windows"] * exp["window_seconds"])
+    if hi <= lo:
+        return arrivals
+    rng = random.Random(77 + number)
+    out = [a for a in arrivals if not lo <= a["t"] < hi]
+    t, i = lo + rng.expovariate(burst["rate"]), 0
+    while t < hi:
+        window = exp["start"] + int((t - t_offset) / exp["window_seconds"])
+        kind = workload.pick_job_kind(WINDOWS[window]["shares"], rng)
+        work = max(20, int(workload.MEAN_WORK[kind] * rng.lognormvariate(0, 0.5)))
+        out.append({"task_id": f"L{number}-b{i}", "t": t, "window": window, "job_kind": kind, "work_units": work})
+        t, i = t + rng.expovariate(burst["rate"]), i + 1
+    print(f"  !! overload test: {burst['rate']:.0f} req/s from t = {lo:.0f} s to {hi:.0f} s", flush=True)
+    return sorted(out, key=lambda a: a["t"])
+
+
+def wanted_rate(window, rate):
+    # what the trace asks for in this window, before the cap
+    return workload.window_rate(WINDOWS[window]["load"], rate, 5.0)
+
+
+def print_cap(exp):
+    # tell the user when (part of) a segment is held at the cap
+    wanted = [wanted_rate(w, exp["base_rate"]) for w in range(exp["start"], exp["start"] + exp["n_windows"])]
+    capped = [r for r in wanted if r > exp["max_rate"]]
+    if capped:
+        print(f"  !! rate cap active: {len(capped)} of {len(wanted)} windows held at {exp['max_rate']:.0f} req/s "
+              f"(the trace wanted up to {max(capped):.1f})", flush=True)
+
+
+def cap_status():
+    # for the dashboard: the cap, and what the window playing now would have been without it
+    if not segment_map:
+        return None
+    window = min(window_at(time.time() - L.feed["t0"]), TRACE[1] - 1)
+    wanted, cap = wanted_rate(window, L.EXPERIMENT["base_rate"]), L.EXPERIMENT["max_rate"]
+    return {"max_rate": cap, "wanted": round(wanted, 1), "active": wanted > cap}
 
 
 segment_map = []                # (segment start, in seconds after t0, its first window)
@@ -196,6 +241,7 @@ def snapshot():
     s = L.snapshot()
     s["learning"] = learning_status()
     s["nodes"] = nodes_status()
+    s["cap"] = cap_status()
     return s
 
 
@@ -212,7 +258,8 @@ def save_segment(seg, rows, events, meter, t0):
 
 
 # ---------- BLOCK 5: the main loop ----------
-def main(dispatch_name, scaler_name, rate):
+def main(dispatch_name, scaler_name, rate, max_rate, burst=None):
+    L.EXPERIMENT.update({"base_rate": rate, "max_rate": max_rate})   # the scaler's forecast uses the same rates
     if not os.path.exists(MODELS_FILE) or "fresh" in sys.argv:
         write_models({"version": 0, "dispatch": model_path("dispatch", dispatch_name),
                       "scaler": model_path("scaler", scaler_name)})
@@ -249,7 +296,10 @@ def main(dispatch_name, scaler_name, rate):
         while True:
             number += 1
             offset = time.time() - t0
-            exp, arrivals, pointer_next = next_segment(pointer, number, rate, offset)
+            exp, arrivals, pointer_next = next_segment(pointer, number, rate, max_rate, offset)
+            if burst:
+                arrivals = add_burst(arrivals, exp, offset, number, burst)
+                exp["burst"] = burst
             segment_map.append((offset, pointer))
             run_id = f"live-{int(t0)}-{number:04d}"
             label = f"live:{os.path.basename(live['models']['dispatch'])[:-4]}+" \
@@ -258,6 +308,7 @@ def main(dispatch_name, scaler_name, rate):
                    "cpu_start": meter["cpu_seconds"]}
             print(f"segment {number:>4}: windows {pointer}-{pointer + exp['n_windows'] - 1}, "
                   f"{len(arrivals)} requests  [{label}]", flush=True)
+            print_cap(exp)
             for i, task in enumerate(arrivals):
                 delay = t0 + task["t"] - time.time()
                 if delay > 0:
@@ -266,6 +317,13 @@ def main(dispatch_name, scaler_name, rate):
                     check_for_new_models(t0)
                 view = L.pool_view()
                 pool = live["dispatch"](task, view, memory)
+                pool, shed = admission(task, view, pool, L.gate)      # overload: right pools only, or reject
+                if shed:
+                    now = time.time()
+                    L.feed["dispatch_log"].append((now, True, pool == BEST_SERVER[task["job_kind"]]))
+                    arrived.append(now)
+                    L.shed_task(task, pool, view, run_id, label, now, rows)
+                    continue
                 replica = L.pick_replica(pool, rng)
                 with L.lock:
                     L.inflight[replica] += 1
@@ -303,8 +361,9 @@ def main(dispatch_name, scaler_name, rate):
         print("A learning cycle is still running in the background; it will finish on its own.")
     L.shutdown_cluster()
     ok = [r["latency_s"] for r in rows if r["status"] == "ok"]
+    shed = sum(1 for r in rows if r["status"] == "shed")
     print(f"\n{len(rows)} requests in {time.time() - t0:.0f} s, {live['segments_saved']} segments saved, "
-          f"mean latency {sum(ok) / max(1, len(ok)):.3f} s, failed {len(rows) - len(ok)}, "
+          f"mean latency {sum(ok) / max(1, len(ok)):.3f} s, failed {len(rows) - len(ok) - shed}, shed {shed}, "
           f"CPU-seconds {meter['cpu_seconds']:.0f}, model swaps {len(live['swaps'])}")
     print("Scaling cluster stopped." + ("" if L.CLUSTER else
           " Start your main cluster again with:  docker compose up -d"))
@@ -312,10 +371,14 @@ def main(dispatch_name, scaler_name, rate):
 
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if "=" not in a and a != "fresh"]
-    rate = 18.0
+    rate, max_rate, burst = 18.0, MAX_RATE, None
     for a in sys.argv[1:]:
         if a.startswith("rate="):
             rate = float(a.split("=")[1])
+        elif a.startswith("max_rate="):
+            max_rate = float(a.split("=")[1])
+        elif a.startswith("burst="):
+            burst = dict(zip(("start", "length", "rate"), map(float, a.split("=")[1].split(":"))))
     WINDOWS = workload.load_windows()
     d = args[0] if args else "dqn_adrs_s2"
     s = args[1] if len(args) > 1 else "rl_joint"
@@ -328,4 +391,4 @@ if __name__ == "__main__":
             m = json.load(f)
         if m["dispatch"] != model_path("dispatch", d) or m["scaler"] != model_path("scaler", s):
             sys.argv.append("fresh")          # different agents asked for: start from them
-    main(d, s, rate)
+    main(d, s, rate, max_rate, burst)

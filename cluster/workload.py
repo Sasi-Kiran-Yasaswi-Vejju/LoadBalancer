@@ -55,20 +55,27 @@ def pick_job_kind(shares, rng):
 
 
 # ---------- BLOCK 3: build the full arrival schedule ----------
+def window_rate(load, base_rate, gain, max_rate=None):
+    # requests per second in one window; max_rate protects the cluster from more than it can serve
+    rate = max(1.0, base_rate * (1 + gain * (load - 1)))
+    return rate if max_rate is None else min(rate, max_rate)
+
+
 def make_arrivals(windows, start=0, n_windows=60, base_rate=20.0, gain=5.0,
-                  window_seconds=2.0, seed=42):
+                  window_seconds=2.0, seed=42, max_rate=None):
     """
     base_rate      requests per second in an average window
     gain           Azure's total load only moves about +-10% (225,000 VMs average out),
                    so we stretch the ups and downs by `gain` to make them visible
     window_seconds how many real seconds one 5-minute Azure window lasts (time compression)
+    max_rate       a window that would be busier than this is scaled down to it (None = no cap)
     """
     rng = random.Random(seed)
     arrivals = []
     task_id = 0
     for w_index in range(start, min(start + n_windows, len(windows))):
         w = windows[w_index]
-        rate = max(1.0, base_rate * (1 + gain * (w["load"] - 1)))
+        rate = window_rate(w["load"], base_rate, gain, max_rate)
         window_start = (w_index - start) * window_seconds
         t = window_start
         while True:

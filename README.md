@@ -182,7 +182,9 @@ on the dashboard. Tested on one machine with 3 simulated laptops (§7.2); first 
 - [ ] Decide the request rate for the real cluster (its capacity is higher than one laptop's)
 
 **Fix first (found in the 2-hour live run):**
-- [ ] **Load is too high for the full trace.** At `rate=18` the windows after 1036 reach ≈24–25 req/s, above the
+- [x] *(fixed 25 Dec: `max_rate=20` cap in `live_system.py` + an overload guard in `scheduling.admission`; the cap
+      alone still collapsed, 5.25 s and 15.5 % failed; with the guard 0.216 s, 0 failed, 0.3 % shed over 5 min)*
+      **Load is too high for the full trace.** At `rate=18` the windows after 1036 reach ≈24–25 req/s, above the
       half-size cluster's capacity; it tipped and never recovered (mean 4.8 s, 18 % failed; the first two
       segments, the tested stretch, ran at 0.12–0.14 s). Run with `rate=12`, or cap the arrival rate in
       `live_system.py`. The background learner was **not** the cause (5.15 s with it vs 5.20 s without).

@@ -172,11 +172,12 @@ async function tick(){
   const t=s.totals||{},ser=s.series||[],last=ser[ser.length-1]||{};
   $("clock").textContent=s.t!==undefined?`t = ${fmt(s.t,0)} s`:"";
   $("k_rate").textContent=fmt(last.rate,1);$("k_fc").textContent=last.forecast?`forecast ${fmt(last.forecast,1)}`:"";
+  if(s.cap){const c=s.cap;$("k_fc").innerHTML+=c.active?` · <span class="n">capped at ${fmt(c.max_rate,0)} (trace wanted ${fmt(c.wanted,1)})</span>`:` · cap ${fmt(c.max_rate,0)}`}
   $("k_p95").textContent=last.p95!==undefined&&last.p95!==null?fmt(last.p95,2)+" s":"–";
   $("k_p95").style.color=last.p95>1?"var(--bad)":"";
   $("k_mean").textContent=t.mean_latency!==undefined?fmt(t.mean_latency,3)+" s":"–";
   $("k_done").textContent=t.done!==undefined?`${t.done} of ${t.sent} answered`:"";
-  $("k_drop").textContent=t.failed!==undefined?t.failed:"–";$("k_dropp").textContent=t.done?fmt(100*t.failed/t.done,1)+"% of answered":"";
+  $("k_drop").textContent=t.failed!==undefined?t.failed:"–";$("k_dropp").textContent=t.done?fmt(100*t.failed/t.done,1)+"% of answered"+(t.shed!==undefined?` · ${t.shed} shed early`:""):"";
   $("k_cpu").textContent=t.cpu_seconds!==undefined?fmt(t.cpu_seconds,0):"–";$("k_cput").textContent=t.done?fmt(t.cpu_seconds/Math.max(1,t.sent),3)+" per request":"";
   const prog=s.duration?Math.min(1,s.t/s.duration):0;$("k_prog").textContent=s.duration?Math.round(100*prog)+"%":(s.learning?"live":"–");$("k_bar").style.width=(s.duration?100*prog:100)+"%";
   if(s.nodes){$("nodes_card").style.display="";let h="";
@@ -196,7 +197,7 @@ async function tick(){
   // pools
   let ph="";(s.pools||[]).forEach(p=>{const reps=Object.entries(s.replicas).filter(([r,v])=>v.pool===p);
     const inf=reps.reduce((a,[r,v])=>a+v.inflight,0),slots=reps.filter(([r,v])=>v.status==="active").reduce((a,[r,v])=>a+v.slots,0)||1;
-    ph+=`<div class="pool"><b>${p}</b> <span class="m">${inf} in flight / ${slots} slots</span><div class="bar"><i style="width:${Math.min(100,100*inf/slots/2)}%;background:${inf>slots?'var(--bad)':'var(--a1)'}"></i></div><div class="reps">`+
+    ph+=`<div class="pool"><b>${p}</b> <span class="m">${inf} in flight / ${slots} slots</span>${s.gate&&s.gate.shedding[p]?' <span class="n">shedding</span>':''}<div class="bar"><i style="width:${Math.min(100,100*inf/slots/2)}%;background:${inf>slots?'var(--bad)':'var(--a1)'}"></i></div><div class="reps">`+
     reps.map(([r,v])=>`<div class="rep ${v.status}"><b>${r}</b><br>${v.status}${v.status==="active"?" · "+v.inflight:""}</div>`).join("")+"</div></div>"});
   $("pools").innerHTML=ph;
   line($("c_rate"),[{pts:ser.map(e=>[e.t,e.rate]),color:"var(--a1)"},{pts:ser.map(e=>[e.t,e.forecast]),color:"var(--mute)",dash:1}],{ymin:0});

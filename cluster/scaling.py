@@ -14,6 +14,8 @@ G064 - Milestone 7b: scaling policies. Each one is a plain function:
 import csv
 import os
 
+import workload
+
 SCALE_INTERVAL_S = 5.0      # the scaler decides every 5 s (overload can build up within 10 s)
 MAX_REPLICAS = 2            # per pool (the always-on server + one extra)
 MIN_REPLICAS = 1
@@ -35,9 +37,9 @@ def load_forecasts(path="forecast.csv"):
     return out
 
 
-def expected_rate(load, base_rate, gain):
-    # the same formula workload.py uses to turn Azure load into requests per second
-    return max(1.0, base_rate * (1 + gain * (load - 1)))
+def expected_rate(load, base_rate, gain, max_rate=None):
+    # the same formula workload.py uses to turn Azure load into requests per second (cap included)
+    return workload.window_rate(load, base_rate, gain, max_rate)
 
 
 # ---------- BLOCK 2: the scaling policies ----------
@@ -87,6 +89,21 @@ def scaler_forecast(obs, memory):
     # Takes the larger of "now" and "expected", so it never removes capacity a peak still needs.
     growth = obs["rate_forecast"] / max(obs["rate_now"], 1e-6)
     return hpa_rule(obs, memory, {p: max(o["util"], o["util"] * growth) for p, o in obs["pools"].items()})
+
+
+QUEUE_ADD, QUEUE_KEEP = 1.0, 0.25   # tasks queued per slot
+
+
+def react_to_queue(obs, want):
+    # safety net around ANY scaler: a pool with a long queue gets its extra replica now, and no pool
+    # loses one while tasks are still queueing
+    out = dict(want)
+    for p, o in obs["pools"].items():
+        if o["queue"] >= QUEUE_ADD:
+            out[p] = MAX_REPLICAS
+        elif o["queue"] > QUEUE_KEEP:
+            out[p] = max(want[p], o["replicas"])
+    return out
 
 
 # ---------- BLOCK 3: the learned scaler (Milestone 7c) ----------

@@ -28,13 +28,15 @@ import statistics
 import workload
 import scaling
 import simulator as sim
-from scheduling import REPLICAS, SERVER_IDS, MAX_QUEUE, POLICIES, summarise, print_table
+from scheduling import (REPLICAS, SERVER_IDS, MAX_QUEUE, POLICIES, summarise, print_table, admission, new_gate,
+                        queue_per_slot)
 
 DB_PATH = "task_log.db"
 CALIB_PATH = "scale_calibration.json"
 EXPERIMENT = {"start": 976, "n_windows": 60, "base_rate": 18.0, "gain": 5.0,
               "window_seconds": 2.0, "seed": 42}
 HICCUP = {"per_minute": 1.5, "factor": (2.0, 5.0), "length_s": (1.0, 4.0)}   # laptop noise
+OVERLOAD_GUARD = False      # True = model the live admission control and queue reaction (scheduling.admission)
 KINDS = ["web", "analytics", "ml", "backup", "stream"]
 
 
@@ -194,11 +196,11 @@ def scaler_obs(state, experiment, forecasts):
     fc = forecasts.get(window)
     rate_fc = (sum(scaling.expected_rate(x, experiment["base_rate"], experiment["gain"]) for x in fc) / len(fc)
                if fc else rate_now)
-    pools = {}
+    pools, queue = {}, queue_per_slot(pool_view(c))
     for p in SERVER_IDS:
         util = state["load_area"][p] / state["slot_area"][p] if state["slot_area"][p] else 0.0
         members = [r for r in c if REPLICAS[r]["pool"] == p]
-        pools[p] = {"util": util,
+        pools[p] = {"util": util, "queue": queue[p],
                     "replicas": sum(1 for r in members if c[r]["status"] in ("active", "starting")),
                     "starting": sum(1 for r in members if c[r]["status"] == "starting"),
                     "max": scaling.MAX_REPLICAS}
@@ -228,7 +230,7 @@ def apply_scaling(state, want, rng, calib, busy=0.0):
 # ---------- BLOCK 4: one simulated run ----------
 def new_state(seed):
     return {"cluster": new_cluster(), "now": 0.0, "finished": [], "arrived": [], "cpu_s": 0.0, "area": 0.0,
-            "metering": True, "starts": 0, "stops": 0, "hiccups": [],
+            "gate": new_gate(), "metering": True, "starts": 0, "stops": 0, "hiccups": [],
             "load_area": {p: 0.0 for p in SERVER_IDS}, "slot_area": {p: 0.0 for p in SERVER_IDS}}
 
 
@@ -236,6 +238,12 @@ def dispatch(state, task, policy, memory, rng, calib):
     c, now = state["cluster"], state["now"]
     view = pool_view(c)
     pool = policy(task, view, memory)
+    if OVERLOAD_GUARD:
+        pool, shed = admission(task, view, pool, state["gate"])
+        if shed:
+            state["arrived"].append(now)
+            return {"task_id": task["task_id"], "job_kind": task["job_kind"], "server_id": pool,
+                    "status": "shed", "wait_s": None, "run_s": None, "latency_s": None}
     active = [r for r in c if REPLICAS[r]["pool"] == pool and c[r]["status"] == "active"]
     scores = {r: (len(c[r]["running"]) + len(c[r]["queue"])) / REPLICAS[r]["slots"] for r in active}
     best = min(scores.values())
@@ -267,7 +275,10 @@ def simulate(dispatch_name, scaler_name, arrivals, calib, forecasts, seed=0,
             advance(state, next_decision)
             obs = scaler_obs(state, experiment, forecasts)
             busy = max(o["util"] for o in obs["pools"].values())
-            apply_scaling(state, scaler(obs, scaler_memory), rng, calib, busy)
+            want = scaler(obs, scaler_memory)
+            if OVERLOAD_GUARD:
+                want = scaling.react_to_queue(obs, want)
+            apply_scaling(state, want, rng, calib, busy)
             next_decision += scaling.SCALE_INTERVAL_S
         advance(state, task["t"])
         dropped = dispatch(state, task, policy, memory, rng, calib)

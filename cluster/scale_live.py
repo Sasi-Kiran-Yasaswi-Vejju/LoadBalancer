@@ -49,7 +49,8 @@ import adrs as A
 import dashboard
 import workload
 import scaling
-from scheduling import REPLICAS, SERVER_IDS, POLICIES, BEST_SERVER, CLUSTER, summarise, print_table
+from scheduling import (REPLICAS, SERVER_IDS, POLICIES, BEST_SERVER, CLUSTER, summarise, print_table, admission,
+                        new_gate, queue_per_slot)
 
 DB_PATH = "task_log.db"
 EXPERIMENT = {"start": 976, "n_windows": 60, "base_rate": 18.0, "gain": 5.0,
@@ -77,7 +78,11 @@ inflight = {}      # replica -> tasks sent and not yet back
 lock = threading.Lock()
 
 
+gate = new_gate()  # overload guard + admission control (scheduling.admission)
+
+
 def reset_state():
+    gate.update(new_gate())
     for r, v in REPLICAS.items():
         status[r] = "active" if v["always_on"] else "stopped"
         inflight[r] = 0
@@ -280,7 +285,8 @@ def live_episode(rows, since, until, cpu_used):
         return None
     ok = [r["latency_s"] for r in done if r["status"] == "ok"]
     return {"p95_latency": p95(ok) or 0.0,
-            "drop_rate": sum(1 for r in done if r["status"] != "ok") / len(done),
+            "drop_rate": sum(1 for r in done if r["status"] not in ("ok", "shed")) / len(done),
+            "shed_rate": sum(1 for r in done if r["status"] == "shed") / len(done),
             "overload_rate": sum(1 for d in sent if d[1]) / len(sent),
             "cpu_per_task": cpu_used / len(sent)}
 
@@ -298,7 +304,9 @@ def update_feed(t0, rows, meter, marks):
                            "forecast": last_obs.get("rate_forecast"), "p95": p95(recent),
                            "replicas": n_running})
     ok = [r["latency_s"] for r in rows if r["status"] == "ok"]
-    feed["totals"] = {"sent": len(log), "done": len(rows), "failed": sum(1 for r in rows if r["status"] != "ok"),
+    feed["totals"] = {"sent": len(log), "done": len(rows),
+                      "failed": sum(1 for r in rows if r["status"] not in ("ok", "shed")),
+                      "shed": sum(1 for r in rows if r["status"] == "shed"),
                       "mean_latency": statistics.mean(ok) if ok else None, "p95_latency": p95(ok),
                       "cpu_seconds": meter["cpu_seconds"],
                       "best_server_%": 100 * sum(1 for d in log if d[2]) / len(log) if log else None}
@@ -332,7 +340,7 @@ def snapshot():
         last[h["agent"]] = h
     return {"state": feed["state"], "label": feed["label"], "dispatch": feed["dispatch"], "scaler": feed["scaler"],
             "t": feed["t"], "duration": feed["duration"], "pools": SERVER_IDS, "replicas": reps,
-            "series": list(feed["series"]), "decisions": list(feed["decisions"]),
+            "gate": gate, "series": list(feed["series"]), "decisions": list(feed["decisions"]),
             "scaler_decisions": list(feed["scaler_decisions"]), "totals": feed["totals"],
             "adrs": {k: {"weights": a["w"], "objectives": a["objectives"], "last": last.get(k)}
                      for k, a in feed["adrs"].items()},
@@ -362,9 +370,12 @@ def scaler_loop(scaler, stop, t0, arrived_times, forecasts, events, meter, windo
         recent = [a for a in arrived_times if a > time.time() - scaling.SCALE_INTERVAL_S]
         fc = forecasts.get(window)
         rate_now = len(recent) / scaling.SCALE_INTERVAL_S
-        rate_fc = (sum(scaling.expected_rate(x, EXPERIMENT["base_rate"], EXPERIMENT["gain"]) for x in fc) / len(fc)
+        rate_fc = (sum(scaling.expected_rate(x, EXPERIMENT["base_rate"], EXPERIMENT["gain"],
+                                             EXPERIMENT.get("max_rate")) for x in fc) / len(fc)
                    if fc else rate_now)
-        obs = {"pools": {p: {"util": sum(samples[p]) / len(samples[p]),
+        queue = queue_per_slot(view)
+        obs = {"pools": {p: {"queue": queue[p],
+                             "util": sum(samples[p]) / len(samples[p]),
                              "replicas": len(replicas_of(p, ("active", "starting"))),
                              "starting": len(replicas_of(p, ("starting",))),
                              "max": scaling.MAX_REPLICAS} for p in SERVER_IDS},
@@ -372,6 +383,7 @@ def scaler_loop(scaler, stop, t0, arrived_times, forecasts, events, meter, windo
         samples = {p: [] for p in SERVER_IDS}
 
         want = scaler(obs, memory)                                   # <-- THE SCALING DECISION
+        want = scaling.react_to_queue(obs, want)                     # safety net: long queues add a replica
         events.append({"t": round(elapsed, 1), "action": "decide", "obs": obs, "want": want})
         feed["last_obs"] = obs
         feed["scaler_decisions"].appendleft({"t": round(elapsed, 1), "rate_now": rate_now, "rate_fc": rate_fc,
@@ -391,6 +403,14 @@ def scaler_loop(scaler, stop, t0, arrived_times, forecasts, events, meter, windo
 
 
 # ---------- BLOCK 4: one request ----------
+def shed_task(task, pool, state, run_id, label, arrived_at, rows):
+    # admission control said no: answer at once, send nothing to the cluster, log it as "shed"
+    rows.append({"run_id": run_id, "policy": label, "task_id": task["task_id"], "window": task["window"],
+                 "job_kind": task["job_kind"], "work_units": task["work_units"], "server_id": pool,
+                 "replica_id": None, "state": json.dumps(state), "arrived_at": arrived_at, "status": "shed",
+                 "wait_s": None, "run_s": None, "finished_at": time.time(), "latency_s": 0.0})
+
+
 def send_task(task, pool, replica, state, run_id, label, arrived_at, rows, events, t0):
     row = {"run_id": run_id, "policy": label, "task_id": task["task_id"], "window": task["window"],
            "job_kind": task["job_kind"], "work_units": task["work_units"], "server_id": pool,
@@ -450,6 +470,12 @@ def run(dispatch_name, scaler_name, arrivals, forecasts):
                 time.sleep(delay)
             view = pool_view()
             pool = policy(task, view, memory)              # dispatch: which pool
+            pool, shed = admission(task, view, pool, gate)  # overload: right pools only, or reject
+            if shed:
+                feed["dispatch_log"].append((time.time(), True, pool == BEST_SERVER[task["job_kind"]]))
+                arrived_times.append(time.time())
+                shed_task(task, pool, view, run_id, label, time.time(), rows)
+                continue
             replica = pick_replica(pool, rng)              # least connections inside the pool
             with lock:
                 inflight[replica] += 1
@@ -558,7 +584,7 @@ if __name__ == "__main__":
     for key, items in runs.items():
         n = len(items)
         a = {k: sum(s[k] for s, _ in items) / n for k in
-             ("tasks", "cost", "drop_%", "error_%", "mean_latency", "p95_latency", "mean_wait", "mismatch_%")}
+             ("tasks", "cost", "drop_%", "shed_%", "error_%", "mean_latency", "p95_latency", "mean_wait", "mismatch_%")}
         a["tasks"] = int(a["tasks"])
         a["share"] = {sid: sum(s["share"][sid] for s, _ in items) / n for sid in SERVER_IDS}
         avg[key] = a

@@ -162,6 +162,44 @@ def shield(task, view, choice, memory):
     return choice
 
 
+# ---------- overload guard and admission control ----------
+# A short stall of the laptop fills every queue at once. The dispatcher then spilled jobs into pools that
+# run them 3-60x slower, the total work grew, and the cluster never came back (a "metastable failure").
+# Two rules, used live around ANY dispatch policy; when nothing is backed up they change nothing:
+#   guard  while some pool has a long queue, a job may only go to a pool that is good at it
+#   shed   a pool whose queue passes SHED_ON rejects new requests until it has drained to SHED_OFF
+# All limits are "tasks queued per slot" (queue 1.0 = one full round of waiting tasks).
+GOOD_SERVERS = {"web": ("cpu-1", "gpu-1")}      # every other job kind: only its BEST_SERVER
+GUARD_ON, GUARD_OFF = 1.0, 0.25
+SHED_ON, SHED_OFF = 4.0, 2.0
+
+
+def queue_per_slot(view):
+    return {p: max(0, v["inflight"] - v["slots"]) / v["slots"] for p, v in view.items()}
+
+
+def new_gate():
+    return {"guard": False, "shedding": {p: False for p in SERVER_IDS}}
+
+
+def admission(task, view, pool, gate):
+    # -> (pool to use, True if the request must be rejected now)
+    queue = queue_per_slot(view)
+    if max(queue.values()) >= GUARD_ON:
+        gate["guard"] = True
+    elif max(queue.values()) <= GUARD_OFF:
+        gate["guard"] = False
+    for p, q in queue.items():
+        if q >= SHED_ON:
+            gate["shedding"][p] = True
+        elif q <= SHED_OFF:
+            gate["shedding"][p] = False
+    best = BEST_SERVER[task["job_kind"]]
+    if gate["guard"] and pool not in GOOD_SERVERS.get(task["job_kind"], (best,)):
+        pool = best
+    return pool, gate["shedding"][pool]
+
+
 _MODEL_CACHE = {}   # loaded networks, so a file is read from disk only once (until it changes)
 
 
@@ -246,6 +284,7 @@ def summarise(rows):
         "tasks": n,
         "cost": (sum(lat) + DROP_COST_S * dropped) / n,   # one number that cannot be gamed by dropping
         "drop_%": 100 * sum(r["status"] == "dropped" for r in rows) / n,
+        "shed_%": 100 * sum(r["status"] == "shed" for r in rows) / n,      # rejected early (also in the cost)
         "error_%": 100 * sum(r["status"].startswith("error") for r in rows) / n,
         "mean_latency": sum(lat) / len(lat) if lat else float("nan"),
         "p95_latency": percentile(lat, 95),
