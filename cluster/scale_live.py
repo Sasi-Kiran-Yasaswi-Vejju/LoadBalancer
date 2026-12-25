@@ -244,7 +244,7 @@ def shutdown_cluster():
     if CLUSTER:
         stop_extras()
     else:
-        compose("stop", "-t", "2")
+        compose("--profile", "replicas", "stop", "-t", "2")     # the profile: also the extra replicas
 
 
 def note_result(replica, connection_failed, events, t0):

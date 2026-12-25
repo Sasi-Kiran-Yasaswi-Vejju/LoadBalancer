@@ -192,7 +192,7 @@ on the dashboard. Tested on one machine with 3 simulated laptops (§7.2); first 
       pessimistic (pair score 0.39 → 0.94). Use only recent, healthy runs (or weight them), and refit hiccups
       occasionally.
 - [x] *(fixed 25 Dec: guard, load shedding and a queue-aware scaler; after 25 s at 90 req/s p95 is back under 1 s
-      11 s after the load drops, 0 failed, 711 shed. Still open: the disk stalls the storage/io workers for 2–3 s about
+      11 s after the load drops, 0 failed, 711 shed; after 120 s at 90 req/s 13 s, 0 failed, 3,417 shed. Still open: the disk stalls the storage/io workers for 2–3 s about
       every 30 s, so p95 (10 s) briefly passes 1 s even at normal load)*
       **No recovery from collapse.** Add load shedding / admission control, or let the scaler react to queue
       length, so the cluster comes back after a burst.
