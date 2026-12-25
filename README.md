@@ -191,7 +191,10 @@ on the dashboard. Tested on one machine with 3 simulated laptops (§7.2); first 
 - [ ] **Calibration drift.** The learner recalibrates from all runs, so overloaded live runs made the simulator
       pessimistic (pair score 0.39 → 0.94). Use only recent, healthy runs (or weight them), and refit hiccups
       occasionally.
-- [ ] **No recovery from collapse.** Add load shedding / admission control, or let the scaler react to queue
+- [x] *(fixed 25 Dec: guard, load shedding and a queue-aware scaler; after 25 s at 90 req/s p95 is back under 1 s
+      11 s after the load drops, 0 failed, 711 shed. Still open: the disk stalls the storage/io workers for 2–3 s about
+      every 30 s, so p95 (10 s) briefly passes 1 s even at normal load)*
+      **No recovery from collapse.** Add load shedding / admission control, or let the scaler react to queue
       length, so the cluster comes back after a burst.
 - [ ] ADRS weights saturate at their ceilings (3.0 / 100) during collapse; consider resetting them after recovery.
 
