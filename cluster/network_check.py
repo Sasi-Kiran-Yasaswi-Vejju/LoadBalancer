@@ -18,6 +18,9 @@ import time
 
 import requests
 
+from config import CONFIG
+
+AGENT_PORT = CONFIG["ports"]["node_agent"]     # used when nodes.json gives no agent_port
 TRIES = 10
 
 
@@ -39,7 +42,7 @@ def main():
     problems = 0
     print(f"Control laptop (this one) should be {cfg['control']['host']}; logs go to port {cfg['control']['port']}\n")
     for name, n in cfg["nodes"].items():
-        agent = f"http://{n['host']}:{n.get('agent_port', 7000)}"
+        agent = f"http://{n['host']}:{n.get('agent_port', AGENT_PORT)}"
         print(f"{name}  ({n['host']}, {n.get('mode', 'docker')} mode)")
         # 1-2. node agent and clock
         try:
@@ -53,7 +56,7 @@ def main():
         except requests.RequestException:
             problems += 1
             print(f"  node agent      FAIL  {agent} does not answer. On {name}: is `python node_agent.py {name}` "
-                  f"running? Is port {n.get('agent_port', 7000)} open in its firewall? Is the IP right "
+                  f"running? Is port {n.get('agent_port', AGENT_PORT)} open in its firewall? Is the IP right "
                   f"(ipconfig)? Same Wi-Fi as this laptop?")
             continue
         # 3-4. workers

@@ -29,6 +29,7 @@ import torch
 torch.set_num_threads(1)                         # leave the other CPU cores to the live cluster
 
 import adrs as A
+from config import CONFIG
 import fast_policy as F
 import scale_sim as ss
 import train_joint as T
@@ -72,8 +73,10 @@ def main():
     entry = {"started": time.strftime("%H:%M:%S"), "version_before": models["version"]}
 
     # 1. recalibrate, keeping the fitted hiccups
-    with open(ss.CALIB_PATH) as f:
-        old = json.load(f)
+    old = {"hiccup": CONFIG["learning"]["hiccup_if_not_fitted"]}     # a new laptop has no calibration file yet
+    if os.path.exists(ss.CALIB_PATH):
+        with open(ss.CALIB_PATH) as f:
+            old = json.load(f)
     con = sqlite3.connect(ss.DB_PATH)
     runs, counts = ss.healthy_runs(con)
     con.close()

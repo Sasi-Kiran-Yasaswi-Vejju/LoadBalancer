@@ -5,7 +5,8 @@ $pidFile = Join-Path $cluster "demo_windows.tmp"
 $stopFile = Join-Path $cluster "stop_live.tmp"
 if (-not (Test-Path $pidFile)) { Write-Host "No demo is running (nothing started by demo.ps1)."; exit 0 }
 
-function Test-Live { try { Invoke-RestMethod "http://127.0.0.1:8050/status" -TimeoutSec 2 | Out-Null; return $true } catch { return $false } }
+$port = (Get-Content (Join-Path $cluster "config.json") -Raw | ConvertFrom-Json).ports.dashboard
+function Test-Live { try { Invoke-RestMethod "http://127.0.0.1:$port/status" -TimeoutSec 2 | Out-Null; return $true } catch { return $false } }
 
 # 1. ask the live system to finish: it waits for open requests and saves the last segment
 if (Test-Live) {

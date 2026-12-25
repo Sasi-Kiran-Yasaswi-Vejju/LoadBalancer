@@ -53,6 +53,7 @@ Azure V2 trace (4 days, 5-min CPU load per VM category)
 | `cluster/dispatcher.py`, `stress_live.py`, `test_cluster.py` | Live dispatch runs, CPU-hog stress test, smoke test |
 | `cluster/simulator.py` | Discrete-event simulator of the main cluster, calibrated from `task_log.db` |
 | `cluster/rl_env.py`, `train_dqn.py` | DQN dispatch environment and training (`adrs` / `fixed` / `fixed2` modes, seeds) |
+| `cluster/config.json`, `config.py` | **Settings in one place**: rates, ports, segment length, learning interval, ADRS goals, overload guard. Same file on every laptop |
 | `cluster/adrs.py` | **ADRS** exactly as in the paper, shared by both agents |
 | `cluster/compare_adrs.py` | ADRS vs fixed-weight comparison over seeds |
 | `cluster/learn_loop.py` | Continual learning for the dispatcher (recalibrate → fine-tune → promotion gate) |
@@ -87,7 +88,8 @@ python test_cluster.py                   # smoke test
 | Joint (multi-agent) training | `python train_joint.py 3` (options `dispatch=scratch`, `dispatch=curriculum`, `seed=N`) |
 
 `task_log.db` (all experiment records) and the raw Azure files are not in the repository (size). The simulators
-need a `task_log.db` with live runs: run `dispatcher.py` and `scale_live.py` once to create one.
+need a `task_log.db` with live runs: run `dispatcher.py` and `scale_live.py` once to create one, then `scale_sim.py` to
+write `scale_calibration.json` (also not in the repository) before training a scaler or the pair.
 
 ---
 
@@ -202,8 +204,8 @@ on the dashboard. Tested on one machine with 3 simulated laptops (§7.2); first 
       Do not use this run as a result (the calibration leaves out its overloaded segments)
 - [x] **Live scaler back to `rl_joint`** (`ppo_joint.zip`): on the healthy calibration its pair score is 0.370 against 0.406 for
       `ppo_v6` (fresh seeds: 0.418 against 0.442); v1–v6 were trained while the calibration was drifting. Live, 5 min at
-      `rate=18`: 0.161 s, 0 of 5,885 failed, 4 shed. `live_models.json`, `learn_log.json` and `models/live/` are now local to
-      each laptop (not in git); without them a run starts with `dqn_adrs_s2` + `rl_joint`
+      `rate=18`: 0.161 s, 0 of 5,885 failed, 4 shed. `live_models.json`, `learn_log.json`, `models/live/` and
+      `scale_calibration.json` are now local to each laptop (not in git); without them a run starts with `dqn_adrs_s2` + `rl_joint`
 - [x] *(fixed 25 Dec: `scale_sim.healthy_runs` uses the experiment runs + newest 60 live segments, minus runs with
       over 5 % not served; and a speed measured on fewer than 20 tasks is estimated instead, because one stalled task
       could decide it. Same agents, history replayed: 0.36–0.37 throughout, old rule 0.39 → 0.64)*
@@ -240,7 +242,8 @@ on the dashboard. Tested on one machine with 3 simulated laptops (§7.2); first 
       running counters. 25 Dec, 20 min at `rate=18` with learning on: memory (private bytes) 940.6 MB from minute 4 to 20,
       and the dashboard totals equal `task_log.db` (20,092 requests, 76 shed, 1 failed, mean 0.196 s). Requests that finish
       after their segment was saved now reach the database too
-- [ ] Clean-up: remove old `*_last.zip` / `*candidate*.zip`, one config file instead of constants in scripts.
+- [x] Clean-up: old `*_last.zip` / `*candidate*.zip` removed; rates, ports, live-run, learning, scaling, overload-guard and
+      ADRS settings are in `cluster/config.json` (every value checked to be the same as before the move)
 - [x] Demo script: `demo.ps1`, `stop_demo.ps1`, talking points in `DEMO.md` (one laptop; a video is still open)
 
 ## 7. Running on 4 laptops (mentor's request)

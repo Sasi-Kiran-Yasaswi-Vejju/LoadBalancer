@@ -19,6 +19,7 @@ cluster/*candidate*.zip
 # dqn_adrs_s2 + rl_joint)
 cluster/live_models.json
 cluster/learn_log.json
+cluster/scale_calibration.json
 cluster/models/live/
 
 # each team fills in its own laptop IPs (template: cluster/nodes.example.json)

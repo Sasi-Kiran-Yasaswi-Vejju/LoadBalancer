@@ -47,6 +47,7 @@ from collections import deque
 
 import adrs as A
 import dashboard
+from config import CONFIG
 from awake import keep_awake
 import workload
 import scaling
@@ -54,7 +55,8 @@ from scheduling import (REPLICAS, SERVER_IDS, POLICIES, BEST_SERVER, CLUSTER, su
                         new_gate, queue_per_slot)
 
 DB_PATH = "task_log.db"
-EXPERIMENT = {"start": 976, "n_windows": 60, "base_rate": 18.0, "gain": 5.0,
+AGENT_PORT = CONFIG["ports"]["node_agent"]      # used when nodes.json gives no agent_port
+EXPERIMENT = {"start": 976, "n_windows": 60, "base_rate": CONFIG["rates"]["scaling_test"], "gain": 5.0,
               "window_seconds": 2.0, "seed": 42}
 EXTRAS = [r for r, v in REPLICAS.items() if not v["always_on"]]
 
@@ -130,7 +132,7 @@ def compose(*args):
 def agent_url(r):
     # the node agent on the laptop that hosts replica r (4-laptop cluster only)
     n = CLUSTER["nodes"][REPLICAS[r]["node"]]
-    return f"http://{n['host']}:{n.get('agent_port', 7000)}"
+    return f"http://{n['host']}:{n.get('agent_port', AGENT_PORT)}"
 
 
 def start_base_cluster():
@@ -138,7 +140,7 @@ def start_base_cluster():
     if CLUSTER:                                   # 4-laptop cluster: the node agents run the workers
         for name, n in CLUSTER["nodes"].items():
             try:
-                requests.get(f"http://{n['host']}:{n.get('agent_port', 7000)}/health", timeout=3)
+                requests.get(f"http://{n['host']}:{n.get('agent_port', AGENT_PORT)}/health", timeout=3)
             except requests.RequestException:
                 raise SystemExit(f"Node agent on {name} ({n['host']}) does not answer - start "
                                  f"`python node_agent.py {name}` there, or run network_check.py")
@@ -260,7 +262,7 @@ def note_result(replica, connection_failed, events, t0):
 
 
 # ---------- BLOCK 2b: the live feed for the dashboard, and live ADRS (Milestone 12) ----------
-LIVE_EPISODE_S = 15.0
+LIVE_EPISODE_S = CONFIG["live"]["adrs_episode_s"]
 feed = {"state": "idle"}
 
 

@@ -20,13 +20,14 @@ import requests
 from concurrent.futures import ThreadPoolExecutor
 
 import workload
+from config import CONFIG
 from awake import keep_awake
 
 # ---------- BLOCK 1: the cluster and policies live in scheduling.py (shared with the simulator) ----------
 from scheduling import SERVERS, SERVER_IDS, POLICIES, available_policies, summarise, print_table
 
 DB_PATH = "task_log.db"
-EXPERIMENT = {"start": 0, "n_windows": 60, "base_rate": 10.0, "gain": 5.0,
+EXPERIMENT = {"start": 0, "n_windows": 60, "base_rate": CONFIG["rates"]["dispatch_test"], "gain": 5.0,
               "window_seconds": 2.0, "seed": 42}
 
 # ---------- BLOCK 2: what the dispatcher knows right now ----------

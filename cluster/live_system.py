@@ -41,22 +41,24 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import fast_policy as F
+from config import CONFIG
 from awake import keep_awake
 import scale_live as L
 import scaling
 import workload
 from scheduling import POLICIES, SERVER_IDS, BEST_SERVER, MODEL_FILES, admission
 
-SEGMENT_WINDOWS = 30            # 30 windows x 2 s = one 60-second segment = one saved run
-MAX_RATE = 20.0                 # req/s: busier trace windows are scaled down to this (max_rate=...)
-TRACE = (576, 1160)             # the windows the stream loops over (forecasts exist for all of them)
-START_WINDOW = 976
-LEARN_EVERY_S = 300             # start a background learning cycle every 5 minutes ...
-LEARN_AFTER_SEGMENTS = 3        # ... once at least 3 live segments are saved
+SEGMENT_WINDOWS = CONFIG["live"]["segment_windows"]            # 30 windows x 2 s = one 60-second segment = one saved run
+RATE = CONFIG["rates"]["live"]          # req/s in an average window (rate=...)
+MAX_RATE = CONFIG["rates"]["live_max"]                 # req/s: busier trace windows are scaled down to this (max_rate=...)
+TRACE = tuple(CONFIG["live"]["trace_windows"])             # the windows the stream loops over (forecasts exist for all of them)
+START_WINDOW = CONFIG["live"]["start_window"]
+LEARN_EVERY_S = CONFIG["learning"]["every_s"]             # start a background learning cycle every 5 minutes ...
+LEARN_AFTER_SEGMENTS = CONFIG["learning"]["after_segments"]        # ... once at least 3 live segments are saved
 MODELS_FILE = "live_models.json"
 LEARN_LOG = "learn_log.json"
-KEEP_S = 180                    # seconds of finished requests kept in memory (dashboard, live ADRS)
-KEEP_ADRS_S = 900               # the ADRS weight charts go back 15 minutes, like the other charts
+KEEP_S = CONFIG["live"]["keep_requests_s"]                    # seconds of finished requests kept in memory (dashboard, live ADRS)
+KEEP_ADRS_S = CONFIG["live"]["keep_adrs_s"]               # the ADRS weight charts go back 15 minutes, like the other charts
 STOP_FILE = "stop_live.tmp"     # stop_demo.ps1 creates it: same as pressing Ctrl+C here
 
 
@@ -410,7 +412,7 @@ def main(dispatch_name, scaler_name, rate, max_rate, burst=None):
 
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if "=" not in a and a != "fresh"]
-    rate, max_rate, burst = 18.0, MAX_RATE, None
+    rate, max_rate, burst = RATE, MAX_RATE, None
     for a in sys.argv[1:]:
         if a.startswith("rate="):
             rate = float(a.split("=")[1])

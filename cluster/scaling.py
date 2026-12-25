@@ -15,12 +15,13 @@ import csv
 import os
 
 import workload
+from config import CONFIG
 
-SCALE_INTERVAL_S = 5.0      # the scaler decides every 5 s (overload can build up within 10 s)
+SCALE_INTERVAL_S = CONFIG["scaling"]["interval_s"]      # the scaler decides every 5 s (overload can build up within 10 s)
 MAX_REPLICAS = 2            # per pool (the always-on server + one extra)
 MIN_REPLICAS = 1
-TARGET = 0.6                # aim for pools that are 60% busy (Kubernetes' default target is similar)
-STABILIZE = 6               # remove a replica only if the last 6 recommendations (30 s) ALL said fewer.
+TARGET = CONFIG["scaling"]["target_busy"]                # aim for pools that are 60% busy (Kubernetes' default target is similar)
+STABILIZE = CONFIG["scaling"]["stabilize"]               # remove a replica only if the last 6 recommendations (30 s) ALL said fewer.
                             # Adding is immediate. Without this, a new replica halves the pool's load,
                             # the rule sees "idle" and removes it again ("flapping").
 
@@ -91,7 +92,8 @@ def scaler_forecast(obs, memory):
     return hpa_rule(obs, memory, {p: max(o["util"], o["util"] * growth) for p, o in obs["pools"].items()})
 
 
-QUEUE_ADD, QUEUE_KEEP = 1.0, 0.25   # tasks queued per slot
+QUEUE_ADD = CONFIG["scaling"]["queue_add"]      # tasks queued per slot
+QUEUE_KEEP = CONFIG["scaling"]["queue_keep"]
 
 
 def react_to_queue(obs, want):

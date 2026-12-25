@@ -19,24 +19,19 @@ per-objective learning rate eta_i = eta * w0_i.
 The same functions serve BOTH agents (dispatch and scaling): each just has its own objective table.
 """
 
-# ---------- BLOCK 1: the objective tables ----------
+from config import CONFIG
+
+# ---------- BLOCK 1: the objective tables (values in config.json, "adrs") ----------
+# goal        : what we want; w0 / lo / hi: the start value and the limits of its weight
 # metric      : the name of the number the environment reports at the end of an episode
 # weights are in "task-seconds", the unit of the rest of the reward (a drop costs w seconds, ...)
-DISPATCH_OBJECTIVES = {
-    "latency":  {"metric": "p95_latency",   "goal": 1.0,   "kind": "min", "w0": 1.0,  "lo": 0.5, "hi": 3.0},
-    "drops":    {"metric": "drop_rate",     "goal": 0.005, "kind": "min", "w0": 20.0, "lo": 10.0, "hi": 100.0},
-    "overload": {"metric": "overload_rate", "goal": 0.25,  "kind": "min", "w0": 0.5,  "lo": 0.1, "hi": 5.0},
-}
+DISPATCH_OBJECTIVES = CONFIG["adrs"]["dispatch"]        # latency, drops, overload
 
 # the scaling agent (Milestone 10): the same two service goals, plus the resource cost it must save.
 # measured in the harsh scaling simulator: one replica per pool uses 0.21-0.33 CPU-seconds per task,
 # all replicas on 0.40-0.63. The goal (0.40) sits at the edge: extra replicas only when they are needed.
-SCALER_OBJECTIVES = {
-    "latency": {"metric": "p95_latency",  "goal": 1.0,   "kind": "min", "w0": 1.0,  "lo": 0.5,  "hi": 3.0},
-    "drops":   {"metric": "drop_rate",    "goal": 0.005, "kind": "min", "w0": 20.0, "lo": 10.0, "hi": 100.0},
-    "cpu":     {"metric": "cpu_per_task", "goal": 0.40,  "kind": "min", "w0": 0.5,  "lo": 0.05, "hi": 3.0},
-}
-ETA = 0.1
+SCALER_OBJECTIVES = CONFIG["adrs"]["scaler"]            # latency, drops, cpu
+ETA = CONFIG["adrs"]["eta"]
 
 
 # ---------- BLOCK 2: state ----------
@@ -82,9 +77,9 @@ def update(adrs, observed):
 # ---------- BLOCK 3b: live only - back to the start weights after a collapse ----------
 # During a collapse the weights run into their ceilings, and Eq. 10's drift (10% of the gap per episode)
 # needs several minutes to bring them back, long after the cluster is fine again.
-COLLAPSE_P95 = 3.0        # collapse: p95 above 3 x its goal ...
-COLLAPSE_UNSERVED = 0.05  # ... or more than 5% of the requests dropped, failed or shed
-RECOVERED_AFTER = 3       # healthy live episodes in a row before the reset
+COLLAPSE_P95 = CONFIG["adrs"]["collapse_p95"]        # collapse: p95 above 3 x its goal ...
+COLLAPSE_UNSERVED = CONFIG["adrs"]["collapse_unserved"]  # ... or more than 5% of the requests dropped, failed or shed
+RECOVERED_AFTER = CONFIG["adrs"]["recovered_after"]       # healthy live episodes in a row before the reset
 
 
 def recover(adrs, observed):

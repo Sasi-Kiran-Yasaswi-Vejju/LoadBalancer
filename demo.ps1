@@ -1,12 +1,15 @@
 # G064 demo: the 4-laptop cluster on ONE laptop, everything in its own window.
 #   powershell -ExecutionPolicy Bypass -File demo.ps1          (stop it with stop_demo.ps1)
 # Opens 3 node agents (laptops 1-3), then "laptop 4" (network check, then the live system), then the dashboard.
-param([int]$Rate = 12)
+param([int]$Rate = 0)          # 0 = the demo rate in cluster\config.json
 $ErrorActionPreference = "Stop"
 $cluster = Join-Path $PSScriptRoot "cluster"
 $pidFile = Join-Path $cluster "demo_windows.tmp"
-$url = "http://localhost:8050"             # for the browser
-$check = "http://127.0.0.1:8050/status"    # for the checks: PowerShell needs 2 s for "localhost" (tries IPv6 first)
+$config = Get-Content (Join-Path $cluster "config.json") -Raw | ConvertFrom-Json
+$port = $config.ports.dashboard
+if ($Rate -eq 0) { $Rate = $config.rates.demo }
+$url = "http://localhost:$port"             # for the browser
+$check = "http://127.0.0.1:$port/status"    # for the checks: PowerShell needs 2 s for "localhost" (tries IPv6 first)
 
 function Test-Docker { cmd /c "docker info >nul 2>nul"; return $LASTEXITCODE -eq 0 }
 function Test-Url($u) { try { Invoke-RestMethod $u -TimeoutSec 2 | Out-Null; return $true } catch { return $false } }
@@ -20,7 +23,7 @@ function Open-Window($title, $command) {
 
 # ---------- 1. checks ----------
 if (Test-Path $pidFile) { Write-Host "A demo is already open (or was not stopped). Run stop_demo.ps1 first."; exit 1 }
-if (Test-Url $check) { Write-Host "Port 8050 is in use by another run. Stop that one first (Ctrl+C in its window)."; exit 1 }
+if (Test-Url $check) { Write-Host "Port $port is in use by another run. Stop that one first (Ctrl+C in its window)."; exit 1 }
 $nodes = Join-Path $cluster "nodes.json"
 if (-not (Test-Path $nodes)) { Copy-Item (Join-Path $cluster "nodes.single_laptop.json") $nodes; Write-Host "nodes.json created for one laptop." }
 $cfg = Get-Content $nodes -Raw | ConvertFrom-Json

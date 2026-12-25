@@ -16,7 +16,9 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-PORT = 8050
+from config import CONFIG
+
+PORT = CONFIG["ports"]["dashboard"]
 
 
 # ---------- BLOCK 1: the server ----------

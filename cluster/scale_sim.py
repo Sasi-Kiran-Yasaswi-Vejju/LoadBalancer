@@ -27,13 +27,14 @@ import statistics
 
 import workload
 import scaling
+from config import CONFIG
 import simulator as sim
 from scheduling import (REPLICAS, SERVER_IDS, MAX_QUEUE, BEST_SERVER, POLICIES, summarise, print_table, admission, new_gate,
                         queue_per_slot)
 
 DB_PATH = "task_log.db"
 CALIB_PATH = "scale_calibration.json"
-EXPERIMENT = {"start": 976, "n_windows": 60, "base_rate": 18.0, "gain": 5.0,
+EXPERIMENT = {"start": 976, "n_windows": 60, "base_rate": CONFIG["rates"]["scaling_test"], "gain": 5.0,
               "window_seconds": 2.0, "seed": 42}
 HICCUP = {"per_minute": 1.5, "factor": (2.0, 5.0), "length_s": (1.0, 4.0)}   # laptop noise
 OVERLOAD_GUARD = False      # True = model the live admission control and queue reaction (scheduling.admission)
@@ -52,8 +53,8 @@ def half_size_runs(con):
     return out
 
 
-RECENT_LIVE = 60          # healthy calibration: only the newest 60 live segments (about an hour) ...
-MAX_FAILED = 0.05         # ... and no run in which more than 5% of the requests were not served
+RECENT_LIVE = CONFIG["learning"]["recent_live_runs"]          # healthy calibration: only the newest 60 live segments (about an hour) ...
+MAX_FAILED = CONFIG["learning"]["max_unserved"]         # ... and no run in which more than 5% of the requests were not served
 
 
 def healthy_runs(con, recent_live=RECENT_LIVE, max_failed=MAX_FAILED):
@@ -75,7 +76,7 @@ def healthy_runs(con, recent_live=RECENT_LIVE, max_failed=MAX_FAILED):
     return used, counts
 
 
-MIN_SAMPLES = 20          # a (pool, job) speed needs at least this many tasks measured on an idle pool
+MIN_SAMPLES = CONFIG["learning"]["min_samples"]          # a (pool, job) speed needs at least this many tasks measured on an idle pool
 # the workers' own speed table (worker/app.py): how fast each server type runs each job
 AFFINITY = {"cpu-1":     {"web": 1.0, "analytics": 1.5, "ml": 0.5, "backup": 0.5, "stream": 0.7},
             "gpu-1":     {"web": 0.8, "analytics": 1.0, "ml": 4.0, "backup": 0.5, "stream": 0.7},

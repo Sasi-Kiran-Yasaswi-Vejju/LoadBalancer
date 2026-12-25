@@ -34,12 +34,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import requests
 
 from awake import keep_awake
+from config import CONFIG
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORKER_DIR = os.path.join(HERE, "worker")
 IMAGE = "g064-worker"
 MAX_QUEUE = 20
-LOG_EVERY_S = 5.0
+LOG_EVERY_S = CONFIG["live"]["node_log_every_s"]
 
 node = {"name": None, "cfg": None, "control": None, "procs": {}, "lock": threading.Lock(), "log_ok": None}
 
@@ -192,7 +193,7 @@ def main():
         else:
             stop(rid)
     threading.Thread(target=log_loop, daemon=True).start()
-    port = node["cfg"].get("agent_port", 7000)
+    port = node["cfg"].get("agent_port", CONFIG["ports"]["node_agent"])
     server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
     print(f"Node agent listening on port {port}. Laptop 4 can now control this node.  Ctrl+C to stop.")
     try:

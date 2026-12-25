@@ -8,6 +8,8 @@ Every policy is a plain function:  policy(task, view, memory) -> server_id
   memory a dict the policy may use to remember things between calls (e.g. round-robin position)
 """
 
+from config import CONFIG
+
 SERVERS = {
     # slots = tasks that may run at once; cpus = the Docker CPU limit in docker-compose.yml
     "cpu-1":     {"url": "http://localhost:8001", "slots": 2, "cpus": 2.0},
@@ -170,8 +172,8 @@ def shield(task, view, choice, memory):
 #   shed   a pool whose queue passes SHED_ON rejects new requests until it has drained to SHED_OFF
 # All limits are "tasks queued per slot" (queue 1.0 = one full round of waiting tasks).
 GOOD_SERVERS = {"web": ("cpu-1", "gpu-1")}      # every other job kind: only its BEST_SERVER
-GUARD_ON, GUARD_OFF = 1.0, 0.25
-SHED_ON, SHED_OFF = 4.0, 2.0
+GUARD_ON, GUARD_OFF = CONFIG["overload_guard"]["guard_on"], CONFIG["overload_guard"]["guard_off"]
+SHED_ON, SHED_OFF = CONFIG["overload_guard"]["shed_on"], CONFIG["overload_guard"]["shed_off"]
 
 
 def queue_per_slot(view):
