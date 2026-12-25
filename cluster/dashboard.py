@@ -160,7 +160,8 @@ function adrsBlock(a,hist,agent,el,svg,lg){
     const pct=o.metric.endsWith("rate");
     h+=`<tr><td>${n}</td><td>≤ ${pct?fmt(100*o.goal,1)+"%":fmt(o.goal,2)}</td><td>${v===null||v===undefined?"–":(pct?fmt(100*v,1)+"%":fmt(v,2))}</td>
     <td>${met===null?"":met?'<span class="y">met</span>':'<span class="n">missed</span>'}</td><td><b>${fmt(a.weights[n],2)}</b> <span class="m">(start ${fmt(o.w0,2)})</span></td></tr>`});
-  $(el).innerHTML=h+"</tbody></table>";
+  const o=last.observed||{};
+  $(el).innerHTML=h+"</tbody></table>"+(o.collapsed?'<div class="n">collapse: weights reset after 3 healthy episodes in a row</div>':"");
   const H=hist.filter(e=>e.agent===agent),names=Object.keys(a.objectives);
   line($(svg),names.map((n,i)=>({pts:H.map(e=>[e.t,e.weights[n]/a.objectives[n].w0]),color:COLORS[i]})),{ymin:0});
   $(lg).innerHTML="weight ÷ its start value:"+names.map((n,i)=>`<span style="background:${COLORS[i]}"></span>${n}`).join("")}

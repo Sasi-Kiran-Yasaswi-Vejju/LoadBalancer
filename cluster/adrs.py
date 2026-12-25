@@ -79,6 +79,32 @@ def update(adrs, observed):
     return weights(adrs)
 
 
+# ---------- BLOCK 3b: live only - back to the start weights after a collapse ----------
+# During a collapse the weights run into their ceilings, and Eq. 10's drift (10% of the gap per episode)
+# needs several minutes to bring them back, long after the cluster is fine again.
+COLLAPSE_P95 = 3.0        # collapse: p95 above 3 x its goal ...
+COLLAPSE_UNSERVED = 0.05  # ... or more than 5% of the requests dropped, failed or shed
+RECOVERED_AFTER = 3       # healthy live episodes in a row before the reset
+
+
+def recover(adrs, observed):
+    # call after update(). Healthy = the two service goals (p95, drops) met and nearly everything served;
+    # the resource goals (cpu, overload) are not needed. No collapse before -> nothing ever happens here.
+    # Returns True when the weights were reset in this episode.
+    p95_goal = adrs["objectives"]["latency"]["goal"]
+    unserved = observed["drop_rate"] + observed.get("shed_rate", 0.0)
+    if observed["p95_latency"] > COLLAPSE_P95 * p95_goal or unserved > COLLAPSE_UNSERVED:
+        adrs["collapsed"], adrs["healthy"] = True, 0
+        return False
+    healthy = observed["p95_latency"] <= p95_goal and observed["drop_rate"] <= adrs["objectives"]["drops"]["goal"]
+    adrs["healthy"] = adrs.get("healthy", 0) + 1 if healthy else 0
+    if not adrs.get("collapsed") or adrs["healthy"] < RECOVERED_AFTER:
+        return False
+    adrs["w"] = {name: o["w0"] for name, o in adrs["objectives"].items()}
+    adrs["collapsed"] = False
+    return True
+
+
 # ---------- BLOCK 4: quick check (python adrs.py) ----------
 if __name__ == "__main__":
     a = new_adrs(DISPATCH_OBJECTIVES)

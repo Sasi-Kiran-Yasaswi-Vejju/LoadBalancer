@@ -199,7 +199,9 @@ on the dashboard. Tested on one machine with 3 simulated laptops (§7.2); first 
       every 30 s, so p95 (10 s) briefly passes 1 s even at normal load)*
       **No recovery from collapse.** Add load shedding / admission control, or let the scaler react to queue
       length, so the cluster comes back after a burst.
-- [ ] ADRS weights saturate at their ceilings (3.0 / 100) during collapse; consider resetting them after recovery.
+- [x] *(fixed 25 Dec: `adrs.recover` puts an agent's weights back to their start values after a collapse followed by
+      3 healthy live episodes in a row; the learner uses the start values while a collapse is not over)*
+      ADRS weights saturate at their ceilings (3.0 / 100) during collapse; consider resetting them after recovery.
 
 **Agents:**
 - [ ] A dispatch agent that can learn on the scaling cluster (DQN with reward/value normalisation, or PPO for

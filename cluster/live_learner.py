@@ -41,14 +41,16 @@ T.DISPATCH_STEPS = 40_000
 
 
 def live_adrs_weights():
-    # the latest live ADRS weights of each agent, or None
+    # the latest live ADRS weights of each agent, or None (= start values)
     con = sqlite3.connect(ss.DB_PATH)
     out = {}
     try:
         for agent in ("dispatch", "scaler"):
-            row = con.execute("SELECT weights FROM adrs_live WHERE agent = ? ORDER BY rowid DESC LIMIT 1",
+            row = con.execute("SELECT weights, observed FROM adrs_live WHERE agent = ? ORDER BY rowid DESC LIMIT 1",
                               (agent,)).fetchone()
-            out[agent] = json.loads(row[0]) if row else None
+            # still in a collapse (3 healthy episodes have not passed yet): use the start values instead
+            collapsed = row and json.loads(row[1]).get("collapsed", False)
+            out[agent] = json.loads(row[0]) if row and not collapsed else None
     except sqlite3.OperationalError:
         out = {"dispatch": None, "scaler": None}
     con.close()

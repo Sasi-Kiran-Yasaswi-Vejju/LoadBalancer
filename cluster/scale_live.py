@@ -315,8 +315,13 @@ def update_feed(t0, rows, meter, marks):
         if observed:
             for agent, a in feed["adrs"].items():
                 A.update(a, observed)
-                feed["adrs_history"].append({"t": round(now - t0, 1), "agent": agent, "observed": observed,
-                                             "weights": dict(a["w"])})
+                reset = A.recover(a, observed)
+                if reset:
+                    print(f"  ** ADRS {agent}: recovered from the collapse ({A.RECOVERED_AFTER} healthy episodes "
+                          f"in a row), weights back at their start values", flush=True)
+                feed["adrs_history"].append({"t": round(now - t0, 1), "agent": agent, "weights": dict(a["w"]),
+                                             "observed": dict(observed, collapsed=a.get("collapsed", False),
+                                                              reset=reset)})
         marks["since"], marks["cpu"] = now, meter["cpu_seconds"]
 
 
