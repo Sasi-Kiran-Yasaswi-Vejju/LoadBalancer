@@ -2,9 +2,10 @@
 G064 - Milestone 13: ONE background learning cycle, started by live_system.py every 5 minutes.
 It runs at low priority with one CPU thread, so the live cluster keeps most of the CPU.
 
-  1. recalibrate the scaling simulator from every half-size run in task_log.db - the live segments
-     included - so training happens on a simulator that has seen the newest traffic (the fitted laptop
-     hiccups are kept, refitting them takes minutes)
+  1. recalibrate the scaling simulator from the HEALTHY half-size runs in task_log.db (the experiment runs
+     and the newest 60 live segments, minus runs with over 5% of the requests not served), so it has seen
+     the newest traffic but not learned from a collapsed cluster (the fitted laptop hiccups are kept,
+     refitting them takes minutes)
   2. ADRS starts from the LIVE weights (table adrs_live, latest live episode of each agent), so live ADRS
      and training ADRS are one continuous process
   3. score the CURRENT pair on the new simulator, then a short scaling phase (PPO learns, DQN frozen) and,
@@ -72,7 +73,14 @@ def main():
     # 1. recalibrate, keeping the fitted hiccups
     with open(ss.CALIB_PATH) as f:
         old = json.load(f)
-    calib = ss.calibrate()
+    con = sqlite3.connect(ss.DB_PATH)
+    runs, counts = ss.healthy_runs(con)
+    con.close()
+    print(f"[{entry['started']}] calibration runs: {counts['used']} used of {counts['all']} "
+          f"({counts['experiments']} experiments + newest {counts['recent_live']} of {counts['live']} live, "
+          f"minus {counts['unhealthy']} unhealthy)", flush=True)
+    entry["calibration_runs"] = counts
+    calib = ss.calibrate(runs=runs)
     if "hiccup" in old:
         calib["hiccup"] = old["hiccup"]
     with open(ss.CALIB_PATH, "w") as f:

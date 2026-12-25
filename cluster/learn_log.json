@@ -617,5 +617,102 @@
     ],
     "minutes": 2.5,
     "version_after": 5
+  },
+  {
+    "started": "11:01:52",
+    "version_before": 5,
+    "live_runs": 117,
+    "adrs_start": {
+      "scaler": {
+        "latency": 3.0,
+        "drops": 100.0,
+        "cpu": 0.5015657044990725
+      },
+      "dispatch": {
+        "latency": 3.0,
+        "drops": 100.0,
+        "overload": 0.57563931639945
+      }
+    },
+    "score_before": 0.4497,
+    "scaling": {
+      "accepted": false,
+      "score": 0.4452
+    },
+    "dispatch": {
+      "skipped": "dispatcher not trained on the scaling cluster"
+    },
+    "score_after": 0.4497,
+    "changed": [],
+    "minutes": 2.2,
+    "version_after": 5
+  },
+  {
+    "started": "11:13:09",
+    "version_before": 5,
+    "live_runs": 123,
+    "adrs_start": {
+      "scaler": {
+        "latency": 1.0,
+        "drops": 20.0,
+        "cpu": 0.5024687184803448
+      },
+      "dispatch": {
+        "latency": 1.0,
+        "drops": 20.0,
+        "overload": 0.5
+      }
+    },
+    "score_before": 0.4599,
+    "scaling": {
+      "accepted": true,
+      "score": 0.4517
+    },
+    "dispatch": {
+      "skipped": "dispatcher not trained on the scaling cluster"
+    },
+    "score_after": 0.4517,
+    "changed": [
+      "scaler"
+    ],
+    "minutes": 2.5,
+    "version_after": 6
+  },
+  {
+    "started": "12:12:41",
+    "version_before": 6,
+    "calibration_runs": {
+      "all": 164,
+      "experiments": 27,
+      "live": 137,
+      "recent_live": 60,
+      "unhealthy": 42,
+      "used": 45
+    },
+    "live_runs": 137,
+    "adrs_start": {
+      "scaler": {
+        "latency": 1.0,
+        "drops": 20.0,
+        "cpu": 0.5231169871794872
+      },
+      "dispatch": {
+        "latency": 1.0,
+        "drops": 20.0,
+        "overload": 0.5
+      }
+    },
+    "score_before": 0.4058,
+    "scaling": {
+      "accepted": false,
+      "score": 0.4017
+    },
+    "dispatch": {
+      "skipped": "dispatcher not trained on the scaling cluster"
+    },
+    "score_after": 0.4058,
+    "changed": [],
+    "minutes": 2.4,
+    "version_after": 6
   }
 ]

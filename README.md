@@ -188,7 +188,10 @@ on the dashboard. Tested on one machine with 3 simulated laptops (§7.2); first 
       half-size cluster's capacity; it tipped and never recovered (mean 4.8 s, 18 % failed; the first two
       segments, the tested stretch, ran at 0.12–0.14 s). Run with `rate=12`, or cap the arrival rate in
       `live_system.py`. The background learner was **not** the cause (5.15 s with it vs 5.20 s without).
-- [ ] **Calibration drift.** The learner recalibrates from all runs, so overloaded live runs made the simulator
+- [x] *(fixed 25 Dec: `scale_sim.healthy_runs` uses the experiment runs + newest 60 live segments, minus runs with
+      over 5 % not served; and a speed measured on fewer than 20 tasks is estimated instead, because one stalled task
+      could decide it. Same agents, history replayed: 0.36–0.37 throughout, old rule 0.39 → 0.64)*
+      **Calibration drift.** The learner recalibrates from all runs, so overloaded live runs made the simulator
       pessimistic (pair score 0.39 → 0.94). Use only recent, healthy runs (or weight them), and refit hiccups
       occasionally.
 - [x] *(fixed 25 Dec: guard, load shedding and a queue-aware scaler; after 25 s at 90 req/s p95 is back under 1 s

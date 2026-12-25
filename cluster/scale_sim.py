@@ -28,7 +28,7 @@ import statistics
 import workload
 import scaling
 import simulator as sim
-from scheduling import (REPLICAS, SERVER_IDS, MAX_QUEUE, POLICIES, summarise, print_table, admission, new_gate,
+from scheduling import (REPLICAS, SERVER_IDS, MAX_QUEUE, BEST_SERVER, POLICIES, summarise, print_table, admission, new_gate,
                         queue_per_slot)
 
 DB_PATH = "task_log.db"
@@ -52,9 +52,54 @@ def half_size_runs(con):
     return out
 
 
-def calibrate(db_path=DB_PATH):
+RECENT_LIVE = 60          # healthy calibration: only the newest 60 live segments (about an hour) ...
+MAX_FAILED = 0.05         # ... and no run in which more than 5% of the requests were not served
+
+
+def healthy_runs(con, recent_live=RECENT_LIVE, max_failed=MAX_FAILED):
+    # the runs a recalibration may learn from: the experiment runs + the newest live segments, without
+    # the overloaded ones (a collapsed cluster says how a collapse behaves, not how fast the servers are).
+    # "Not served" counts drops, errors and shed requests. -> (runs to use, how many of each kind)
+    served = {}
+    for run_id, n, ok in con.execute("SELECT run_id, COUNT(*), SUM(status = 'ok') FROM task_log GROUP BY run_id"):
+        served[run_id] = ok / n
+    info = {r: (json.loads(e or "{}"), t) for r, e, t in
+            con.execute("SELECT run_id, experiment, saved_at FROM run_info WHERE kind = 'scaling'")}
+    every = [r for r in half_size_runs(con) if r in served]
+    live = sorted((r for r in every if info[r][0].get("live")), key=lambda r: info[r][1])
+    experiments = [r for r in every if not info[r][0].get("live")]
+    recent = live[-recent_live:]
+    used = [r for r in experiments + recent if 1 - served[r] <= max_failed]
+    counts = {"all": len(every), "experiments": len(experiments), "live": len(live), "recent_live": len(recent),
+              "unhealthy": len(experiments) + len(recent) - len(used), "used": len(used)}
+    return used, counts
+
+
+MIN_SAMPLES = 20          # a (pool, job) speed needs at least this many tasks measured on an idle pool
+# the workers' own speed table (worker/app.py): how fast each server type runs each job
+AFFINITY = {"cpu-1":     {"web": 1.0, "analytics": 1.5, "ml": 0.5, "backup": 0.5, "stream": 0.7},
+            "gpu-1":     {"web": 0.8, "analytics": 1.0, "ml": 4.0, "backup": 0.5, "stream": 0.7},
+            "storage-1": {"web": 0.6, "analytics": 0.5, "ml": 0.3, "backup": 2.0, "stream": 1.0},
+            "io-1":      {"web": 0.8, "analytics": 0.5, "ml": 0.3, "backup": 1.0, "stream": 2.0}}
+
+
+def estimated_speed(alone, pool, kind):
+    # for a rare pair (a stream job on the gpu server: 1-6 tasks in 160 runs, 7 to 203 ms per unit) one
+    # stalled task would decide the whole simulator. Use the job's best server, measured on thousands of
+    # tasks, scaled by the speed table and by how much of a CPU the job gets on each server.
+    def cpu_part(p):
+        return min(1.0, REPLICAS[p]["cpus"] / sim.CPU_SHARE[kind])
+    best = BEST_SERVER[kind]
+    v = alone.get((best, kind), [])
+    if not v:
+        return None
+    return statistics.median(v) * (AFFINITY[best][kind] * cpu_part(best)) / (AFFINITY[pool][kind] * cpu_part(pool))
+
+
+def calibrate(db_path=DB_PATH, runs=None, min_samples=MIN_SAMPLES):
+    # runs: the run ids to learn from (default: every half-size run)
     con = sqlite3.connect(db_path)
-    runs = half_size_runs(con)
+    runs = half_size_runs(con) if runs is None else runs
     marks = ",".join("?" * len(runs))
     rows = con.execute(f"""SELECT server_id, replica_id, job_kind, work_units, state, wait_s, run_s, latency_s
                            FROM task_log WHERE run_id IN ({marks}) AND status = 'ok'""", runs).fetchall()
@@ -84,8 +129,9 @@ def calibrate(db_path=DB_PATH):
     for p in SERVER_IDS:
         for k in KINDS:
             v = alone.get((p, k), [])
-            if v:
-                calib["sec_per_unit"].setdefault(p, {})[k] = statistics.median(v)
+            speed = statistics.median(v) if len(v) >= min_samples else estimated_speed(alone, p, k)
+            if speed is not None:
+                calib["sec_per_unit"].setdefault(p, {})[k] = speed
     with open(CALIB_PATH, "w") as f:
         json.dump(calib, f, indent=2)
     return calib
