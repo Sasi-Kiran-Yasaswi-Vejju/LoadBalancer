@@ -20,6 +20,7 @@ import requests
 from concurrent.futures import ThreadPoolExecutor
 
 import workload
+from awake import keep_awake
 
 # ---------- BLOCK 1: the cluster and policies live in scheduling.py (shared with the simulator) ----------
 from scheduling import SERVERS, SERVER_IDS, POLICIES, available_policies, summarise, print_table
@@ -151,6 +152,7 @@ def save_run_info(run_id, policy_name, kind):
 
 
 if __name__ == "__main__":
+    keep_awake()
     choice = sys.argv[1] if len(sys.argv) > 1 else "all"
     names = available_policies() if choice == "all" else [choice]
 

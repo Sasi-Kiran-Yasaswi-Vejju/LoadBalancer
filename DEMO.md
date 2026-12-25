@@ -27,7 +27,7 @@ run on one machine; on real laptops only the IP addresses in `nodes.json` change
 
 ## Likely questions
 
-- **Is it better than simple rules?** In our tests the DQN with ADRS had 0.155 s mean latency against 0.205 s for the best hand-written rule at normal load (simulator, 3 seeds). When laptop slowdowns are simulated, the rule was slightly better at 10 requests/s (0.680 against 0.711 s).
+- **Is it better than simple rules?** Live, on a fixed cluster at normal load, it ties with our best hand-written rule: 0.147 against 0.145 s, 3 runs each. In the simulator it was faster (0.155 against 0.205 s, 3 seeds). The gain showed when the cluster changed: after we cut one server's CPU to a quarter, a retrained DQN reached 0.173 s and the rule 0.214 s.
 - **What if there is too much load?** Tested live: 2 minutes at 90 requests/s, about a third refused, none failed, and latency was back under the goal 13 seconds after the load dropped.
 - **Is there a real GPU?** No. The "GPU" server is emulated: more CPU and a 4× speed factor on ML jobs.
 - **Is this really four laptops?** Not yet: it is the same software and the same network calls, rehearsed on one machine.

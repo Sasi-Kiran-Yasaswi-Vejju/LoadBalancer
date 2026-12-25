@@ -223,7 +223,16 @@ on the dashboard. Tested on one machine with 3 simulated laptops (§7.2); first 
 - [ ] A dispatch agent that can learn on the scaling cluster (DQN with reward/value normalisation, or PPO for
       dispatch), so both agents learn live (today only the scaler is retrained).
 - [ ] Joint training with 3 seeds, and a learned pair that beats the best rules on the unseen test stretch.
-- [ ] Rerun best_fit and DQN live with the current 2× fallback (older live numbers used the 1× rule).
+- [x] Rerun best_fit and DQN live with the current 2× fallback (older live numbers used the 1× rule). 25 Dec, main cluster,
+      10 req/s, windows 0–59, 1,441 requests per run, 3 alternating runs each (mean ± standard deviation, seconds):
+
+      | Dispatcher | mean latency | p95 | drops | the 3 means |
+      |---|---|---|---|---|
+      | best_fit (2×) | 0.145 ± 0.006 | 0.314 ± 0.022 | 0 | 0.152 / 0.140 / 0.142 |
+      | dqn_adrs_s2 | 0.147 ± 0.004 | 0.320 ± 0.005 | 0 | 0.150 / 0.142 / 0.150 |
+
+      **A tie:** the gap (0.002 s) is smaller than the spread between repeats. The simulator's advantage for the DQN (M9: 0.155
+      against 0.205) does not show live at this load.
 - [ ] PPO and tabular Q-learning dispatch baselines, if reviewers ask (paper compares DQN/PPO/Q-learning).
 
 **Software:**
