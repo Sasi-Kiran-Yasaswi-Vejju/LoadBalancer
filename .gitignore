@@ -15,5 +15,11 @@ cluster/*.tmp
 cluster/*_last.zip
 cluster/*candidate*.zip
 
+# live learning state: every laptop learns its own (without live_models.json a run starts with
+# dqn_adrs_s2 + rl_joint)
+cluster/live_models.json
+cluster/learn_log.json
+cluster/models/live/
+
 # each team fills in its own laptop IPs (template: cluster/nodes.example.json)
 cluster/nodes.json

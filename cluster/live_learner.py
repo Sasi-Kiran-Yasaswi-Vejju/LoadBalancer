@@ -35,7 +35,7 @@ import train_joint as T
 
 MODELS_FILE = "live_models.json"
 LEARN_LOG = "learn_log.json"
-OUT_DIR = os.path.join("models", "live")
+OUT_DIR = "models/live"                          # forward slashes: laptop 4 may be Windows, Linux or Mac
 T.SCALING_STEPS = 12_000                          # short phases: a cycle should take minutes, not an hour
 T.DISPATCH_STEPS = 40_000
 
@@ -68,8 +68,7 @@ def start_adrs(objectives, live_w):
 
 def main():
     t_start = time.time()
-    with open(MODELS_FILE) as f:
-        models = json.load(f)
+    models = F.read_models(MODELS_FILE)
     entry = {"started": time.strftime("%H:%M:%S"), "version_before": models["version"]}
 
     # 1. recalibrate, keeping the fitted hiccups
@@ -115,7 +114,7 @@ def main():
     cand, got = T.scaling_phase(common, version, models["scaler"], F.dispatch_policy(d_layers), adrs_s, needed)
     entry["scaling"] = {"accepted": cand is not None, "score": round(got["score"], 4)}
     if cand:
-        path = os.path.join(OUT_DIR, f"ppo_v{version}.zip")
+        path = f"{OUT_DIR}/ppo_v{version}.zip"
         shutil.copy(cand, path)
         models["scaler"], best = path, got
         s_layers = F.export_ppo(path)
@@ -128,7 +127,7 @@ def main():
                                      needed)
         entry["dispatch"] = {"accepted": cand is not None, "score": round(got["score"], 4)}
         if cand:
-            path = os.path.join(OUT_DIR, f"dqn_v{version}.zip")
+            path = f"{OUT_DIR}/dqn_v{version}.zip"
             shutil.copy(cand, path)
             models["dispatch"], best = path, got
             changed.append("dispatch")

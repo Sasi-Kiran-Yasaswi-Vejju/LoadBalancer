@@ -194,6 +194,16 @@ on the dashboard. Tested on one machine with 3 simulated laptops (§7.2); first 
       half-size cluster's capacity; it tipped and never recovered (mean 4.8 s, 18 % failed; the first two
       segments, the tested stretch, ran at 0.12–0.14 s). Run with `rate=12`, or cap the arrival rate in
       `live_system.py`. The background learner was **not** the cause (5.15 s with it vs 5.20 s without).
+- [x] **The 12:17 run of 25 Dec (`live-1798181247`: 60 req/s from t = 10 s for 30 s, 1,057 drops, only 37 shed).** Shedding
+      did not fail, it was **switched off on purpose**: this was the forced collapse that tested the ADRS reset, and the
+      test wrapper bypassed `scheduling.admission` for about the first 55 s of the process. In the log all drops arrived at
+      t = 15.6–40.6 s and the first shed request at 40.9 s; before that, 1,482 requests went to pools already past the shed
+      limit, which the guard never allows. The same burst with the guard on: **0 failed, 158 shed**, mean 0.383 s.
+      Do not use this run as a result (the calibration leaves out its overloaded segments)
+- [x] **Live scaler back to `rl_joint`** (`ppo_joint.zip`): on the healthy calibration its pair score is 0.370 against 0.406 for
+      `ppo_v6` (fresh seeds: 0.418 against 0.442); v1–v6 were trained while the calibration was drifting. Live, 5 min at
+      `rate=18`: 0.161 s, 0 of 5,885 failed, 4 shed. `live_models.json`, `learn_log.json` and `models/live/` are now local to
+      each laptop (not in git); without them a run starts with `dqn_adrs_s2` + `rl_joint`
 - [x] *(fixed 25 Dec: `scale_sim.healthy_runs` uses the experiment runs + newest 60 live segments, minus runs with
       over 5 % not served; and a speed measured on fewer than 20 tasks is estimated instead, because one stalled task
       could decide it. Same agents, history replayed: 0.36–0.37 throughout, old rule 0.39 → 0.64)*

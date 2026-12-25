@@ -13,10 +13,20 @@ few matrix multiplications, so we copy its weights into numpy arrays once and mu
 export_* checks itself against SB3 on 500 random inputs and stops if any answer differs.
 """
 
+import json
 import numpy as np
 
 import scaling
 from scheduling import SERVER_IDS, make_obs, shield
+
+
+# ---------- BLOCK 0: which model files are live (live_models.json) ----------
+def read_models(path):
+    # paths are written with forward slashes, which work on Windows, Linux and Mac; files written by
+    # older versions on Windows have backslashes, so both are accepted
+    with open(path) as f:
+        models = json.load(f)
+    return {k: v.replace("\\", "/") if isinstance(v, str) else v for k, v in models.items()}
 
 
 # ---------- BLOCK 1: copy the layers of a network into numpy ----------

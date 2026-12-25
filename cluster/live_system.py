@@ -79,8 +79,7 @@ def write_models(models):
 
 def load_agents():
     # (re)load both agents from live_models.json as fast numpy copies (fast_policy checks each copy)
-    with open(MODELS_FILE) as f:
-        models = json.load(f)
+    models = F.read_models(MODELS_FILE)
     old = live["models"]
     live["dispatch"] = F.dispatch_policy(F.export_dqn(models["dispatch"]))
     if old is None or old["scaler"] != models["scaler"]:
@@ -400,8 +399,7 @@ if __name__ == "__main__":
     if s not in scaling.SCALER_FILES:
         raise SystemExit(f"unknown scaling agent {s!r}; trained ones: {sorted(scaling.SCALER_FILES)}")
     if args and os.path.exists(MODELS_FILE):
-        with open(MODELS_FILE) as f:
-            m = json.load(f)
+        m = F.read_models(MODELS_FILE)
         if m["dispatch"] != model_path("dispatch", d) or m["scaler"] != model_path("scaler", s):
             sys.argv.append("fresh")          # different agents asked for: start from them
     main(d, s, rate, max_rate, burst)
