@@ -33,6 +33,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import requests
 
+from awake import keep_awake
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORKER_DIR = os.path.join(HERE, "worker")
 IMAGE = "g064-worker"
@@ -169,6 +171,7 @@ class Handler(BaseHTTPRequestHandler):           # library class: only the metho
 
 # ---------- BLOCK 4: main ----------
 def main():
+    keep_awake()
     if len(sys.argv) < 2:
         raise SystemExit("usage: python node_agent.py <node name from nodes.json>, e.g. laptop1")
     with open(os.path.join(HERE, "nodes.json")) as f:

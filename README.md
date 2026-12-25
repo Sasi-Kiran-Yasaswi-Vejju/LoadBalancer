@@ -176,6 +176,11 @@ on the dashboard. Tested on one machine with 3 simulated laptops (§7.2); first 
 **Mentor's request – run on 4 laptops (3 servers + 1 for logs):** see §7 for the plan.
 - [x] Roles confirmed (§7.1): agents + logs on laptop 4, pools split by server type, Docker optional
 - [x] `nodes.json`, `node_agent.py`, network check, remote start/stop, node logs on laptop 4, Laptops panel (§7.2)
+- [x] Rehearsal of the 4-laptop setup on one laptop in Docker mode (`nodes.single_laptop.json`, 25 Dec): network check
+      all good, 5 min at `rate=12`: 4,562 requests, mean 0.176 s, p95 0.357 s, 0 failed, 15 shed, node logs at most 6.8 s old.
+      A first try froze for 54 s because Windows went to sleep; `awake.py` now keeps every laptop on during a run
+- [ ] In cluster mode the background learner still trains on the half-size simulator's speeds: do not keep the scalers it
+      produces there until the simulator is recalibrated for the real cluster
 - [ ] **First run on the 4 real laptops** (setup in §7.3)
 - [ ] Recalibrate the simulators from real-cluster runs and retrain the agents for it (network delay and real
       laptop speeds change every number; the agents were trained for the one-laptop cluster)

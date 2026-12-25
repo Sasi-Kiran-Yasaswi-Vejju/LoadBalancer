@@ -40,6 +40,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import fast_policy as F
+from awake import keep_awake
 import scale_live as L
 import scaling
 import workload
@@ -259,6 +260,7 @@ def save_segment(seg, rows, events, meter, t0):
 
 # ---------- BLOCK 5: the main loop ----------
 def main(dispatch_name, scaler_name, rate, max_rate, burst=None):
+    keep_awake()
     L.EXPERIMENT.update({"base_rate": rate, "max_rate": max_rate})   # the scaler's forecast uses the same rates
     if not os.path.exists(MODELS_FILE) or "fresh" in sys.argv:
         write_models({"version": 0, "dispatch": model_path("dispatch", dispatch_name),

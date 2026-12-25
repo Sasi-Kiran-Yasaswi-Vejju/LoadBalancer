@@ -47,6 +47,7 @@ from collections import deque
 
 import adrs as A
 import dashboard
+from awake import keep_awake
 import workload
 import scaling
 from scheduling import (REPLICAS, SERVER_IDS, POLICIES, BEST_SERVER, CLUSTER, summarise, print_table, admission,
@@ -517,7 +518,9 @@ def save(rows, events, run_id, label, meter, experiment=None, adrs_history=None)
         run_id TEXT PRIMARY KEY, policy TEXT, kind TEXT, experiment TEXT, saved_at REAL)""")
     con.execute("INSERT OR REPLACE INTO run_info VALUES (?, ?, 'scaling', ?, ?)",
                 (run_id, label, json.dumps(dict(experiment or EXPERIMENT, cpu_seconds=meter["cpu_seconds"],
-                                                compose=COMPOSE_FILE)),
+                                                # 4-laptop runs get their own name: the half-size simulator
+                                                # must not be calibrated from them (scale_sim.half_size_runs)
+                                                compose="nodes.json" if CLUSTER else COMPOSE_FILE)),
                  time.time()))
     con.execute("CREATE TABLE IF NOT EXISTS adrs_live (run_id TEXT, agent TEXT, t REAL, observed TEXT, weights TEXT)")
     con.executemany("INSERT INTO adrs_live VALUES (?, ?, ?, ?, ?)",
@@ -530,6 +533,7 @@ def save(rows, events, run_id, label, meter, experiment=None, adrs_history=None)
 
 
 if __name__ == "__main__":
+    keep_awake()
     args = sys.argv[1:]
     repeats = 1
     demo = "demo" in args
