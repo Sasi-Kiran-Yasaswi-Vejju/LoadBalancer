@@ -1,0 +1,86 @@
+{
+  "_help": "All 4 'laptops' on ONE computer: copy this file to nodes.json. Each node agent runs in its own PowerShell tab (python node_agent.py laptop1 / laptop2 / laptop3); tab 4 runs network_check.py and live_system.py cluster. Docker mode keeps each server's CPU limit, which matters when all servers share one machine; use \"process\" for a node if Docker is not available. Worker ports 9101-9114 do not clash with the other clusters of this project.",
+  "control": {
+    "host": "127.0.0.1",
+    "port": 8050
+  },
+  "nodes": {
+    "laptop1": {
+      "host": "127.0.0.1",
+      "agent_port": 7001,
+      "mode": "docker",
+      "replicas": {
+        "cpu-1": {
+          "type": "cpu",
+          "port": 9101,
+          "slots": 2,
+          "cpus": 2.0,
+          "always_on": true
+        },
+        "cpu-2": {
+          "type": "cpu",
+          "port": 9111,
+          "slots": 2,
+          "cpus": 2.0,
+          "always_on": false
+        }
+      }
+    },
+    "laptop2": {
+      "host": "127.0.0.1",
+      "agent_port": 7002,
+      "mode": "docker",
+      "replicas": {
+        "gpu-1": {
+          "type": "gpu",
+          "port": 9102,
+          "slots": 4,
+          "cpus": 4.0,
+          "always_on": true
+        },
+        "gpu-2": {
+          "type": "gpu",
+          "port": 9112,
+          "slots": 4,
+          "cpus": 4.0,
+          "always_on": false
+        }
+      }
+    },
+    "laptop3": {
+      "host": "127.0.0.1",
+      "agent_port": 7003,
+      "mode": "docker",
+      "replicas": {
+        "storage-1": {
+          "type": "storage",
+          "port": 9103,
+          "slots": 2,
+          "cpus": 1.0,
+          "always_on": true
+        },
+        "storage-2": {
+          "type": "storage",
+          "port": 9113,
+          "slots": 2,
+          "cpus": 1.0,
+          "always_on": false
+        },
+        "io-1": {
+          "type": "io",
+          "port": 9104,
+          "slots": 4,
+          "cpus": 1.0,
+          "always_on": true
+        },
+        "io-2": {
+          "type": "io",
+          "port": 9114,
+          "slots": 4,
+          "cpus": 1.0,
+          "always_on": false
+        }
+      }
+    }
+  }
+}
