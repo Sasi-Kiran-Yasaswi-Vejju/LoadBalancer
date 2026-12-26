@@ -29,7 +29,7 @@ import workload
 import scaling
 import scale_sim as ss
 import scaler_env as E
-from scheduling import SERVER_IDS, make_obs, shield
+from scheduling import SERVER_IDS, admission, make_obs, shield
 
 RATE_RANGE = (8.0, 24.0)
 TRAIN_WINDOWS = E.TRAIN_WINDOWS          # (576, 900): the live test stretch (976-) stays unseen
@@ -56,7 +56,7 @@ def env_reset(windows, calib, forecasts, rng, weights, scaler, experiment=None, 
            "calib": calib, "rng": rng,
            "scaler": scaler, "scaler_memory": {}, "next_decision": scaling.SCALE_INTERVAL_S,
            "memory": {"rng": random.Random(rng.randrange(10 ** 9))}, "weights": dict(weights),
-           "drops": 0, "overloads": 0}
+           "drops": 0, "shed": 0, "overloads": 0}
     move_clock(env, arrivals[0]["t"])
     return env, make_obs(arrivals[0], ss.pool_view(state["cluster"]))
 
@@ -68,7 +68,10 @@ def move_clock(env, until):
         ss.advance(st, env["next_decision"])
         obs = ss.scaler_obs(st, env["experiment"], env["forecasts"])
         busy = max(o["util"] for o in obs["pools"].values())
-        ss.apply_scaling(st, env["scaler"](obs, env["scaler_memory"]), env["rng"], env["calib"], busy)
+        want = env["scaler"](obs, env["scaler_memory"])
+        if ss.OVERLOAD_GUARD:
+            want = scaling.react_to_queue(obs, want)                      # as live and in scale_sim.simulate
+        ss.apply_scaling(st, want, env["rng"], env["calib"], busy)
         env["next_decision"] += scaling.SCALE_INTERVAL_S
     ss.advance(st, until)
 
@@ -79,12 +82,16 @@ def env_step(env, action):
     task = env["arrivals"][env["i"]]
     view = ss.pool_view(st["cluster"])
     pool = shield(task, view, SERVER_IDS[int(action)], env["memory"])     # same guard as live
-    overloaded = view[pool]["inflight"] >= view[pool]["slots"]
     area0 = st["area"]
-    dropped = ss.dispatch(st, task, lambda t, v, m: pool, env["memory"], env["rng"], env["calib"])
+    refused = ss.dispatch(st, task, lambda t, v, m: pool, env["memory"], env["rng"], env["calib"])
+    if ss.OVERLOAD_GUARD:                    # the guard may have moved the task: judge the pool really used
+        pool = admission(task, view, pool, st["gate"])[0]      # same view, so the gate does not change again
+    overloaded = view[pool]["inflight"] >= view[pool]["slots"]
+    shed = bool(refused) and refused["status"] == "shed"
+    dropped = bool(refused) and not shed
     reward = 0.0
-    if dropped:
-        env["drops"] += 1
+    if refused:                              # a shed request costs the same as a drop (as in summarise)
+        env["shed" if shed else "drops"] += 1
         reward -= w["drops"]
     elif overloaded:
         env["overloads"] += 1
@@ -102,12 +109,13 @@ def env_step(env, action):
     reward -= w["latency"] * (st["area"] - area0)
     reward /= REWARD_SCALE
 
-    info = {"pool": pool, "dropped": bool(dropped)}
+    info = {"pool": pool, "dropped": dropped, "shed": shed}
     if done:
         n = len(env["arrivals"])
         lat = sorted(j["finished"] - j["arrived"] for j in st["finished"])
         info.update({"p95_latency": lat[int(0.95 * (len(lat) - 1))] if lat else 0.0,
-                     "drop_rate": env["drops"] / n, "overload_rate": env["overloads"] / n,
+                     "drop_rate": (env["drops"] + env["shed"]) / n,     # ADRS: every request not served
+                     "shed_rate": env["shed"] / n, "overload_rate": env["overloads"] / n,
                      "mean_latency": sum(lat) / len(lat) if lat else float("nan"),
                      "cpu_per_task": st["cpu_s"] / n})
     return obs, reward, done, info

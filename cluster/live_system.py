@@ -56,6 +56,7 @@ START_WINDOW = CONFIG["live"]["start_window"]
 LEARN_EVERY_S = CONFIG["learning"]["every_s"]             # start a background learning cycle every 5 minutes ...
 LEARN_AFTER_SEGMENTS = CONFIG["learning"]["after_segments"]        # ... once at least 3 live segments are saved
 MODELS_FILE = "live_models.json"
+DISPATCHERS = dict(MODEL_FILES, ppo_dispatch="ppo_dispatch.zip")     # Task 10: the PPO dispatcher learns live too
 LEARN_LOG = "learn_log.json"
 KEEP_S = CONFIG["live"]["keep_requests_s"]                    # seconds of finished requests kept in memory (dashboard, live ADRS)
 KEEP_ADRS_S = CONFIG["live"]["keep_adrs_s"]               # the ADRS weight charts go back 15 minutes, like the other charts
@@ -70,7 +71,7 @@ live = {"dispatch": None, "scaler": None, "models": None, "mtime": 0.0, "new_sca
 def model_path(kind, name):
     # a policy name ("dqn_adrs_s2", "rl_joint") -> its model file
     if kind == "dispatch":
-        return MODEL_FILES[name]
+        return DISPATCHERS[name]
     return scaling.SCALER_FILES[name]
 
 
@@ -85,7 +86,7 @@ def load_agents():
     # (re)load both agents from live_models.json as fast numpy copies (fast_policy checks each copy)
     models = F.read_models(MODELS_FILE)
     old = live["models"]
-    live["dispatch"] = F.dispatch_policy(F.export_dqn(models["dispatch"]))
+    live["dispatch"] = F.dispatch_policy(F.export_dispatcher(models["dispatch"]))
     if old is None or old["scaler"] != models["scaler"]:
         live["new_scaler"] = True                 # the scaler keeps a little memory: start it fresh
     live["scaler"] = F.scaler_policy(F.export_ppo(models["scaler"]))
@@ -425,8 +426,8 @@ if __name__ == "__main__":
     WINDOWS = workload.load_windows()
     d = args[0] if args else "dqn_adrs_s2"
     s = args[1] if len(args) > 1 else "rl_joint"
-    if d not in MODEL_FILES:
-        raise SystemExit(f"unknown dispatch agent {d!r}; trained ones: {sorted(MODEL_FILES)}")
+    if d not in DISPATCHERS:
+        raise SystemExit(f"unknown dispatch agent {d!r}; trained ones: {sorted(DISPATCHERS)}")
     if s not in scaling.SCALER_FILES:
         raise SystemExit(f"unknown scaling agent {s!r}; trained ones: {sorted(scaling.SCALER_FILES)}")
     if args and os.path.exists(MODELS_FILE):

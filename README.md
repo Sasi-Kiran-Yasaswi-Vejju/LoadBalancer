@@ -61,6 +61,7 @@ Azure V2 trace (4 days, 5-min CPU load per VM category)
 | `cluster/scaling.py`, `scale_live.py` | Scalers (fixed, threshold/HPA, forecast, all_on, RL) and live scaling runs |
 | `cluster/scale_sim.py`, `scaler_env.py`, `train_scaler.py` | Scaling simulator, PPO environment, PPO training with ADRS |
 | `cluster/joint_env.py`, `train_joint.py`, `fast_policy.py` | Multi-agent (joint) training; agents as fast numpy copies |
+| `cluster/train_ppo_dispatch.py` | PPO dispatch agent for the scaling cluster (warm start from the DQN), its verdict, and the live learner's short dispatch phase |
 | `cluster/dashboard.py` | Live dashboard (built-in `http.server`, no extra installs) |
 | `cluster/live_system.py`, `live_learner.py` | Nonstop live system with background learning and hot-swap |
 | `cluster/nodes.example.json`, `node_agent.py`, `network_check.py` | The 4-laptop cluster: config template, server-laptop agent, pre-demo check (§7) |
@@ -86,6 +87,8 @@ python test_cluster.py                   # smoke test
 | Train DQN with / without ADRS | `python train_dqn.py adrs 2`, `python train_dqn.py fixed 2`, then `python compare_adrs.py` |
 | Train PPO scaler with ADRS | `python train_scaler.py adrs` |
 | Joint (multi-agent) training | `python train_joint.py 3` (options `dispatch=scratch`, `dispatch=curriculum`, `seed=N`) |
+| Train / judge the PPO dispatcher | `python train_ppo_dispatch.py warm` (25 min), `python train_ppo_dispatch.py verdict ppo_dispatch.zip` |
+| Live with the PPO dispatcher (both agents learn) | `docker compose stop` then `python live_system.py ppo_dispatch rl_joint rate=12` |
 
 `task_log.db` (all experiment records) and the raw Azure files are not in the repository (size). The simulators
 need a `task_log.db` with live runs: run `dispatcher.py` and `scale_live.py` once to create one, then `scale_sim.py` to
@@ -165,13 +168,41 @@ versions accepted and swapped in live. See §6 for what went wrong.
 remote start/stop for the scaling agent, node logs collected on laptop 4, a network check, and a Laptops panel
 on the dashboard. Tested on one machine with 3 simulated laptops (§7.2); first real run pending.
 
+**M15 – A dispatch agent that can learn on the scaling cluster (26 Dec).** PPO instead of DQN, `train_ppo_dispatch.py`:
+copy the decisions of `dqn_adrs_s2` (99.1 % the same), let only the value network learn first, then PPO with small
+steps (25 min, 5.4 M decisions), normalised rewards, ADRS, and the overload guard ON as in live. Attempt 1 of at most 2
+passed. Pair score with `ppo_joint` (lower is better), guard on, seeds never used to choose a snapshot:
+
+| Test | dqn_adrs_s2 | **ppo_dispatch** | best_fit + threshold |
+|---|---|---|---|
+| validation (900–915), 90 runs | 0.427 | **0.405** (−5.3 %) | 0.518 |
+| unseen live stretch, 18 req/s, 30 runs | 0.421 | **0.385** | 0.535 |
+| unseen live stretch, 10 req/s, 30 runs | 0.429 | **0.423** | 0.425 |
+| live stretch, both rates | 0.425 | **0.404** (−4.9 %) | 0.480 |
+
+- Guard off, the gain is smaller (validation 3.1 %, live stretch 1.9 %), and at 10 req/s best_fit + threshold is
+  still the best (0.410 against 0.427).
+- **Live it is a tie.** 3 alternating 5-min runs each at `rate=18`, same 5,876 requests per run (mean ± standard deviation):
+
+  | Dispatcher | mean latency (s) | p95 (s) | shed | the 3 means |
+  |---|---|---|---|---|
+  | dqn_adrs_s2 | 0.256 ± 0.103 | 0.96 ± 0.90 | 40 ± 43 | 0.374 / 0.196 / 0.196 |
+  | ppo_dispatch | 0.283 ± 0.118 | 1.24 ± 0.99 | 39 ± 42 | 0.406 / 0.272 / 0.171 |
+
+  Stalls of the laptop decide these numbers (the first run of each agent was its worst), far more than the agent does.
+  7 of PPO's 17,628 requests failed (connection errors, all in its first run), none of the DQN's.
+- The live learner now also trains a PPO dispatcher (short phase, guard on, same 1 % gate). One cycle by hand took 3.7 min:
+  the scaler was accepted, the dispatcher learned without breaking (0.350 throughout) and was rejected as not 1 % better.
+- One training seed only. `dqn_adrs_s2` stays the default.
+
 ## 5. Main lessons
 
 1. Job-type awareness is worth ~3× latency; the hand-written best_fit is a strong baseline on a fixed cluster.
 2. A learning dispatcher wins when the cluster changes (M6) and with ADRS under normal load (M9).
 3. ADRS's real value here is **automatic reward tuning**, not extra performance over a well-tuned weight.
 4. Near capacity the cluster has a **cliff**: small mistakes cause a collapse that does not recover by itself.
-5. DQN fine-tuning across environments is fragile (value scale); PPO (actor-critic, clipped) is far more robust.
+5. DQN fine-tuning across environments is fragile (value scale); PPO (actor-critic, clipped) is far more robust,
+   also for dispatch: starting from a copy of the DQN it improved where DQN fine-tuning broke the agent (M15).
 6. Always check results on stretches never used for training or snapshot selection; validation scores flatter.
 
 ## 6. Pending work
@@ -222,8 +253,11 @@ on the dashboard. Tested on one machine with 3 simulated laptops (§7.2); first 
       ADRS weights saturate at their ceilings (3.0 / 100) during collapse; consider resetting them after recovery.
 
 **Agents:**
-- [ ] A dispatch agent that can learn on the scaling cluster (DQN with reward/value normalisation, or PPO for
-      dispatch), so both agents learn live (today only the scaler is retrained).
+- [x] A dispatch agent that can learn on the scaling cluster, so both agents learn live: `ppo_dispatch`, M15 (26 Dec). About 5 %
+      better in the simulator, a tie live
+- [ ] `ppo_dispatch` with 3 training seeds, and a long live run with the learner on, before it becomes the default
+- [x] *(fixed 26 Dec: `live_learner.save_new` numbers each kind of file after its highest existing one and refuses to overwrite)*
+      Changing the agents restarted the version count at 0, so the learner overwrote an older `models/live/ppo_v1.zip`
 - [ ] Joint training with 3 seeds, and a learned pair that beats the best rules on the unseen test stretch.
 - [x] Rerun best_fit and DQN live with the current 2× fallback (older live numbers used the 1× rule). 25 Dec, main cluster,
       10 req/s, windows 0–59, 1,441 requests per run, 3 alternating runs each (mean ± standard deviation, seconds):

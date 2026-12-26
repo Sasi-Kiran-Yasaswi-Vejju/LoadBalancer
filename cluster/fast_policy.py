@@ -74,6 +74,28 @@ def export_dqn(path):
     return layers
 
 
+def export_ppo_dispatch(path):
+    # a dispatcher trained with PPO: 4 scores instead of 4 Q-values, used in exactly the same way
+    from stable_baselines3 import PPO
+    model = PPO.load(path, device="cpu")
+    layers = ppo_layers(model)
+    rng = np.random.default_rng(0)
+    for _ in range(500):
+        x = rng.uniform(0, 1, size=model.observation_space.shape).astype(np.float32)
+        if int(np.argmax(forward(layers, x))) != int(model.predict(x, deterministic=True)[0]):
+            raise RuntimeError(f"numpy copy of {path} does not match SB3")
+    return layers
+
+
+def is_ppo_dispatcher(path):
+    return path.split("/")[-1].startswith("ppo_dispatch")
+
+
+def export_dispatcher(path):
+    # a dispatcher file of either kind: ppo_dispatch*.zip is PPO, everything else is a DQN
+    return export_ppo_dispatch(path) if is_ppo_dispatcher(path) else export_dqn(path)
+
+
 def dispatch_policy(layers):
     # the same steps as scheduling.policy_dqn: observation -> best Q-value -> safety shield
     def policy(task, view, memory):
