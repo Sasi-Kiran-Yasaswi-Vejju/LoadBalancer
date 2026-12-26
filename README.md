@@ -213,7 +213,32 @@ better than `dqn_adrs_s2` on both tests, and every seed better.
   says how repeatable the fine-tuning is, not how much agents trained from zero would differ.
 - Guard off: 3.4 % and 2.5 % better than the DQN, every seed better. On the live stretch the PPO mean is then only level with
   best_fit + threshold (0.408 against 0.413, within the noise), and at 10 req/s the rule is better (0.410 against 0.426).
-- These are simulator results. Live, seed 1 tied with the DQN (M15); seeds 2 and 3 have not run live.
+- These are simulator results. Live, seed 1 tied with the DQN (M15, M17); seeds 2 and 3 have not run live.
+
+**M17 – Longer live comparison: still a tie (26 Dec).** `ppo_dispatch` (seed 1) against `dqn_adrs_s2`, both with `rl_joint`,
+`rate=18`, learning off. After a warm-up that is not counted, the agents took turns: 4 runs each of 9 trace segments (488 s),
+the same 9,323 requests in every run. Rule fixed before the runs: the difference is clear only if the gap between the two mean
+latencies is larger than the run-to-run spread (standard deviation) of both agents.
+
+| Pair | Dispatcher | mean (s) | p95 (s) | failed | shed |
+|---|---|---|---|---|---|
+| 1 | dqn_adrs_s2 | 0.168 | 0.391 | 0 | 15 |
+| 1 | ppo_dispatch | 0.160 | 0.361 | 0 | 0 |
+| 2 | dqn_adrs_s2 | 0.237 | 0.471 | 0 | 63 |
+| 2 | ppo_dispatch | 0.195 | 0.437 | 0 | 20 |
+| 3 | dqn_adrs_s2 | 0.200 | 0.435 | 0 | 20 |
+| 3 | ppo_dispatch | 0.174 | 0.385 | 0 | 24 |
+| 4 | dqn_adrs_s2 | 0.169 | 0.395 | 0 | 7 |
+| 4 | ppo_dispatch | 0.187 | 0.438 | 0 | 6 |
+| **mean ± sd** | **dqn_adrs_s2** | **0.194 ± 0.033** | 0.423 ± 0.038 | 0 | 26 ± 25 |
+| **mean ± sd** | **ppo_dispatch** | **0.179 ± 0.015** | 0.405 ± 0.039 | 0 | 13 ± 11 |
+
+- **Not clear, so a tie:** PPO was 0.015 s (about 8 %) faster on average, but the DQN's own runs vary by 0.033 s. PPO was faster in
+  3 of the 4 pairs. `dqn_adrs_s2` stays the default. With this much noise it would take roughly 50 runs per agent to confirm a
+  gap this small.
+- The runs were made in two sessions: the laptop ran low on memory during PPO's third run, which was stopped after about 4 min,
+  left out, and repeated in full after a second warm-up (its saved part: 2,314 requests, mean 0.166 s, 0 failed, 4 shed; a
+  collapse and recovery showed in the log). The agents always took turns in the order DQN, PPO.
 
 ## 5. Main lessons
 
@@ -276,6 +301,7 @@ better than `dqn_adrs_s2` on both tests, and every seed better.
 - [x] A dispatch agent that can learn on the scaling cluster, so both agents learn live: `ppo_dispatch`, M15 (26 Dec). About 5 %
       better in the simulator, a tie live
 - [x] `ppo_dispatch` with 3 training seeds: 5.6 % / 4.5 % better in the simulator, every seed better (M16)
+- [x] Longer live comparison of `ppo_dispatch` and `dqn_adrs_s2`: 4 runs of 8 min each, a tie (M17)
 - [ ] A long live run of `ppo_dispatch` with the learner on, before it becomes the default
 - [x] *(fixed 26 Dec: `live_learner.save_new` numbers each kind of file after its highest existing one and refuses to overwrite)*
       Changing the agents restarted the version count at 0, so the learner overwrote an older `models/live/ppo_v1.zip`
