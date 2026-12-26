@@ -87,7 +87,7 @@ python test_cluster.py                   # smoke test
 | Train DQN with / without ADRS | `python train_dqn.py adrs 2`, `python train_dqn.py fixed 2`, then `python compare_adrs.py` |
 | Train PPO scaler with ADRS | `python train_scaler.py adrs` |
 | Joint (multi-agent) training | `python train_joint.py 3` (options `dispatch=scratch`, `dispatch=curriculum`, `seed=N`) |
-| Train / judge the PPO dispatcher | `python train_ppo_dispatch.py warm` (25 min), `python train_ppo_dispatch.py verdict ppo_dispatch.zip` |
+| Train / judge the PPO dispatcher | `python train_ppo_dispatch.py warm seed=4` (25 min, writes `ppo_dispatch_s4.zip`), `python train_ppo_dispatch.py verdict ppo_dispatch.zip ppo_dispatch_s4.zip` |
 | Live with the PPO dispatcher (both agents learn) | `docker compose stop` then `python live_system.py ppo_dispatch rl_joint rate=12` |
 
 `task_log.db` (all experiment records) and the raw Azure files are not in the repository (size). The simulators
@@ -193,7 +193,27 @@ passed. Pair score with `ppo_joint` (lower is better), guard on, seeds never use
   7 of PPO's 17,628 requests failed (connection errors, all in its first run), none of the DQN's.
 - The live learner now also trains a PPO dispatcher (short phase, guard on, same 1 % gate). One cycle by hand took 3.7 min:
   the scaler was accepted, the dispatcher learned without breaking (0.350 throughout) and was rejected as not 1 % better.
-- One training seed only. `dqn_adrs_s2` stays the default.
+- `dqn_adrs_s2` stays the default. Three training seeds: M16.
+
+**M16 – The PPO dispatcher with 3 training seeds (26 Dec): PASS.** Task 11, changed: `ppo_dispatch` instead of the joint DQN.
+Same recipe and 25 min per seed, one at a time (`train_ppo_dispatch.py warm seed=N`); seed 1 is the M15 agent. All pairs with
+`ppo_joint`, guard on, on seeds never used to choose a snapshot. The rule was fixed before training: the mean at least 1 %
+better than `dqn_adrs_s2` on both tests, and every seed better.
+
+| Pair score (lower is better) | validation | live stretch, 18 + 10 req/s | 18 req/s | 10 req/s |
+|---|---|---|---|---|
+| best_fit + threshold | 0.518 | 0.480 | 0.535 | 0.425 |
+| dqn_adrs_s2 | 0.427 | 0.425 | 0.421 | 0.429 |
+| ppo_dispatch (seed 1) | 0.405 (−5.3 %) | 0.404 (−4.9 %) | 0.385 | 0.423 |
+| ppo_dispatch_s2 | 0.405 (−5.3 %) | 0.405 (−4.7 %) | 0.386 | 0.424 |
+| ppo_dispatch_s3 | 0.401 (−6.2 %) | 0.408 (−4.0 %) | 0.395 | 0.420 |
+| **PPO, mean ± standard deviation** | **0.403 ± 0.002 (−5.6 %)** | **0.406 ± 0.002 (−4.5 %)** | 0.389 ± 0.006 | 0.422 ± 0.002 |
+
+- The gap to the DQN is about ten times the spread between seeds. All seeds start from a copy of the same DQN, so this spread
+  says how repeatable the fine-tuning is, not how much agents trained from zero would differ.
+- Guard off: 3.4 % and 2.5 % better than the DQN, every seed better. On the live stretch the PPO mean is then only level with
+  best_fit + threshold (0.408 against 0.413, within the noise), and at 10 req/s the rule is better (0.410 against 0.426).
+- These are simulator results. Live, seed 1 tied with the DQN (M15); seeds 2 and 3 have not run live.
 
 ## 5. Main lessons
 
@@ -255,10 +275,11 @@ passed. Pair score with `ppo_joint` (lower is better), guard on, seeds never use
 **Agents:**
 - [x] A dispatch agent that can learn on the scaling cluster, so both agents learn live: `ppo_dispatch`, M15 (26 Dec). About 5 %
       better in the simulator, a tie live
-- [ ] `ppo_dispatch` with 3 training seeds, and a long live run with the learner on, before it becomes the default
+- [x] `ppo_dispatch` with 3 training seeds: 5.6 % / 4.5 % better in the simulator, every seed better (M16)
+- [ ] A long live run of `ppo_dispatch` with the learner on, before it becomes the default
 - [x] *(fixed 26 Dec: `live_learner.save_new` numbers each kind of file after its highest existing one and refuses to overwrite)*
       Changing the agents restarted the version count at 0, so the learner overwrote an older `models/live/ppo_v1.zip`
-- [ ] Joint training with 3 seeds, and a learned pair that beats the best rules on the unseen test stretch.
+- [ ] Joint training (both agents in turn) with 3 seeds; M16 trained only the dispatcher, with the scaler frozen
 - [x] Rerun best_fit and DQN live with the current 2× fallback (older live numbers used the 1× rule). 25 Dec, main cluster,
       10 req/s, windows 0–59, 1,441 requests per run, 3 alternating runs each (mean ± standard deviation, seconds):
 

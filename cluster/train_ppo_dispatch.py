@@ -22,7 +22,10 @@ Run:
     python train_ppo_dispatch.py warm                    # attempt 1, at most 25 minutes -> ppo_dispatch.zip
     python train_ppo_dispatch.py continue                # attempt 2 -> ppo_dispatch_2.zip
     python train_ppo_dispatch.py scratch                 # attempt 2, the other choice -> ppo_dispatch_2.zip
+    python train_ppo_dispatch.py warm seed=2             # another training seed -> ppo_dispatch_s2.zip
     python train_ppo_dispatch.py verdict ppo_dispatch.zip
+    python train_ppo_dispatch.py verdict ppo_dispatch.zip ppo_dispatch_s2.zip ppo_dispatch_s3.zip
+          # several training seeds: PASS = the mean is 1% better on both tests AND every seed is better on both
     options: minutes=1 out=smoke.zip                     # a quick check that everything runs
 
 live_learner.py uses short_phase() to keep a PPO dispatcher learning while the system runs.
@@ -150,11 +153,11 @@ def make_callback(common, envs, adrs, scaler_fn, out, best, t_end, history, ever
 
 
 # ---------- BLOCK 4: one training attempt ----------
-def train(mode, out, minutes):
+def train(mode, out, minutes, seed=None):
     ss.OVERLOAD_GUARD = True
     keep_awake()                                          # Windows must not go to sleep half-way
     t_end = time.time() + 60 * minutes
-    cfg = SETTINGS[mode]
+    cfg = dict(SETTINGS[mode], **({"seed": seed} if seed else {}))
     common = T.load_common()
     scaler_fn = F.scaler_policy(F.export_ppo(SCALER))
     teacher = F.export_dqn(TEACHER)
@@ -172,9 +175,9 @@ def train(mode, out, minutes):
     else:
         model = new_ppo(vec, cfg)
     if mode == "warm":
-        env = J.JointDispatchEnv(scaler_fn, seed=77, harsh=False)
+        env = J.JointDispatchEnv(scaler_fn, seed=76 + cfg["seed"], harsh=False)
         env.weights = A.weights(adrs)
-        clone(model, *teacher_decisions(env, teacher, CLONE_STEPS, seed=0))
+        clone(model, *teacher_decisions(env, teacher, CLONE_STEPS, seed=cfg["seed"] - 1))
     if mode != "scratch":
         s = T.pair_score(common, F.dispatch_policy(F.ppo_layers(model)), scaler_fn)
         print(f"  PPO before training: {T.fmt(s)}", flush=True)
@@ -241,29 +244,34 @@ def verdict_part(job):
     return job, [r["cost"] + T.CPU_WEIGHT * r["cpu"] for r in runs]
 
 
-def verdict(path):
-    names = [TEACHER, path, "best_fit + threshold"]
+def verdict(paths):
+    names = [TEACHER] + paths + ["best_fit + threshold"]
     jobs = [(g, t, n) for g in (True, False) for t in VERDICT for n in names]
     with ProcessPoolExecutor(6) as pool:
         got = dict(pool.map(verdict_part, jobs))
-    gains = {}
+    for g in (True, False):                               # the two live rates together = one more test
+        for n in names:
+            got[(g, "live stretch, both rates", n)] = [x for t in VERDICT if t.startswith("live")
+                                                       for x in got[(g, t, n)]]
     for g in (True, False):
         print(f"\nguard {'ON (decides)' if g else 'off (for comparison)'}")
-        by_name = {n: {"validation": got[(g, "validation, seeds 3-12", n)],
-                       "live": [x for t in VERDICT if t.startswith("live") for x in got[(g, t, n)]]}
-                   for n in names}
-        for t in VERDICT:
+        for t in list(VERDICT) + ["live stretch, both rates"]:
             for n in names:
                 show(t, n, got[(g, t, n)], got[(g, t, TEACHER)])
-        for n in names:
-            show("live stretch, both rates", n, by_name[n]["live"], by_name[TEACHER]["live"])
-        if g:
-            gains = {k: 1 - statistics.mean(by_name[path][k]) / statistics.mean(by_name[TEACHER][k])
-                     for k in ("validation", "live")}
-    ok = all(v >= T.GATE for v in gains.values())
-    print(f"\n{'PASS' if ok else 'FAIL'}: {path} is better than {TEACHER} by "
-          f"{100 * gains['validation']:.1f}% on validation and {100 * gains['live']:.1f}% on the live stretch "
-          f"(needed: 1% on both)")
+            if len(paths) > 1:
+                m = [statistics.mean(got[(g, t, p)]) for p in paths]
+                base = statistics.mean(got[(g, t, TEACHER)])
+                print(f"  {t:<36}{f'PPO, {len(m)} training seeds':<24}{statistics.mean(m):.4f} +- "
+                      f"{statistics.stdev(m):.4f} (from {min(m):.4f} to {max(m):.4f}), "
+                      f"{100 * (1 - statistics.mean(m) / base):+.1f}% better")
+    print("\nBetter than", TEACHER, "with the guard on:")
+    ok = True
+    for t in ("validation, seeds 3-12", "live stretch, both rates"):
+        base = statistics.mean(got[(True, t, TEACHER)])
+        gains = [1 - statistics.mean(got[(True, t, p)]) / base for p in paths]
+        ok = ok and statistics.mean(gains) >= T.GATE and min(gains) > 0
+        print(f"  {t:<28}" + "  ".join(f"{100 * x:+.1f}%" for x in gains) + f"   mean {100 * statistics.mean(gains):+.1f}%")
+    print(f"{'PASS' if ok else 'FAIL'} (needed on both: mean at least 1% better, and every seed better)")
 
 
 def show(title, name, v, base):
@@ -277,7 +285,11 @@ if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if "=" not in a]
     torch.set_num_threads(2)
     if args[0] == "verdict":
-        verdict(args[1])
+        verdict(args[1:])
     else:
-        out = opts.get("out", "ppo_dispatch.zip" if args[0] == "warm" else "ppo_dispatch_2.zip")
-        train(args[0], out, float(opts.get("minutes", MINUTES)))
+        seed = int(opts.get("seed", SETTINGS[args[0]]["seed"]))
+        name = "ppo_dispatch" if args[0] == "warm" else "ppo_dispatch_2"
+        out = opts.get("out", name + (f"_s{seed}" if "seed" in opts and seed > 1 else "") + ".zip")
+        if os.path.exists(out):
+            raise SystemExit(f"{out} exists already; choose another name with out=NAME.zip")
+        train(args[0], out, float(opts.get("minutes", MINUTES)), seed)
